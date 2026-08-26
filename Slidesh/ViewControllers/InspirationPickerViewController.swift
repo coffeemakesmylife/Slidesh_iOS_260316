@@ -22,7 +22,8 @@ class InspirationPickerViewController: UIViewController {
 
     // MARK: - 行业数据（15 个主流行业，每个 3 条主题）
 
-    static let categories: [InspirationCategory] = [
+    // 计算属性而非 static let：static let 只求值一次，App 内切换语言后会残留旧文案
+    static var categories: [InspirationCategory] { [
         .init(name: NSLocalizedString("科技", comment: ""),     symbol: "cpu",                   topics: [
             NSLocalizedString("人工智能驱动的企业数字化转型实践", comment: ""),
             NSLocalizedString("2025 年云计算市场发展趋势分析", comment: ""),
@@ -98,7 +99,7 @@ class InspirationPickerViewController: UIViewController {
             NSLocalizedString("政务数字化服务能力提升方案", comment: ""),
             NSLocalizedString("公共卫生应急体系建设研究", comment: "")
         ], color: UIColor(red: 0.15, green: 0.40, blue: 0.80, alpha: 1)),   // 深蓝
-    ]
+    ] }
 
     // MARK: - 回调（返回完整分类，包含名称和主题）
 

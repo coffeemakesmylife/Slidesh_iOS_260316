@@ -54,7 +54,8 @@ final class TemplateCache {
     }
 
     private static var lang: String {
-        Locale.preferredLanguages.first ?? "zh"
+        // 跟随 App 内语言设置，避免切换语言后仍命中旧语言的缓存
+        LanguageManager.shared.effective.rawValue
     }
 
     /// type 只允许 "options"（无下划线），不含筛选/页码后缀

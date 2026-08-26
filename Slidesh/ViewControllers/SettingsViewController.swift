@@ -20,9 +20,6 @@ class SettingsViewController: UIViewController {
     private weak var themeValueLabel: UILabel?
     private weak var themeButton: UIButton?
 
-    // 语言行的引用，用于选择后更新显示值
-    private weak var languageValueLabel: UILabel?
-    private weak var languageButton: UIButton?
 
     // 会员卡片的引用，用于付费后更新文案
     private weak var vipTitleLabel: UILabel?
@@ -263,8 +260,6 @@ class SettingsViewController: UIViewController {
         valueLabel.font = .systemFont(ofSize: 14)
         valueLabel.textColor = .appTextSecondary
         valueLabel.isUserInteractionEnabled = false
-        languageValueLabel = valueLabel
-        languageButton = row
 
         let chevron = UIImageView(image: UIImage(systemName: "chevron.up.chevron.down"))
         chevron.tintColor = .appTextTertiary
@@ -299,60 +294,21 @@ class SettingsViewController: UIViewController {
 
     private func makeLanguageMenu() -> UIMenu {
         // 使用各语言的原生名称，方便用户在任何语言下都能识别
-        let languages: [(code: String, name: String)] = [
-            ("zh-Hans", "中文（简体）"),
-            ("en",      "English"),
-            ("ar",      "العربية"),
-            ("es",      "Español"),
-            ("ru",      "Русский"),
-            ("de",      "Deutsch"),
-        ]
-        let current = currentLanguageCode()
-        let actions = languages.map { code, name in
+        let current = LanguageManager.shared.current
+        let actions = AppLanguage.allCases.map { language in
             UIAction(
-                title: name,
-                state: current.hasPrefix(code) ? .on : .off
-            ) { [weak self] _ in
-                self?.applyLanguage(code: code, displayName: name)
+                title: language.displayName,
+                state: language == current ? .on : .off
+            ) { _ in
+                // 内部会持久化并重建根界面，当前 VC 随之销毁，不需要再刷新自身
+                LanguageManager.shared.setLanguage(language)
             }
         }
         return UIMenu(title: "", children: actions)
     }
 
-    private func currentLanguageCode() -> String {
-        // 优先读取 app 内保存的语言偏好，否则使用系统语言
-        if let stored = UserDefaults.standard.array(forKey: "AppleLanguages")?.first as? String {
-            return stored
-        }
-        return Locale.current.languageCode ?? "en"
-    }
-
     private func currentLanguageDisplayName() -> String {
-        let code = currentLanguageCode()
-        switch code {
-        case let c where c.hasPrefix("zh"): return "中文（简体）"
-        case "en":                          return "English"
-        case "ar":                          return "العربية"
-        case "es":                          return "Español"
-        case "ru":                          return "Русский"
-        case "de":                          return "Deutsch"
-        default:                            return code
-        }
-    }
-
-    private func applyLanguage(code: String, displayName: String) {
-        UserDefaults.standard.set([code], forKey: "AppleLanguages")
-        UserDefaults.standard.synchronize()
-        languageValueLabel?.text = displayName
-        languageButton?.menu = makeLanguageMenu()
-
-        let alert = UIAlertController(
-            title: NSLocalizedString("语言", comment: ""),
-            message: NSLocalizedString("语言设置将在重启应用后生效。", comment: ""),
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: NSLocalizedString("好", comment: ""), style: .default))
-        present(alert, animated: true)
+        LanguageManager.shared.current.displayName
     }
 
     // MARK: - 主题行（UIMenu 弹出，上下 chevron 指示）

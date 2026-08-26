@@ -24,13 +24,14 @@ class ParamsPickerViewController: UIViewController {
 
     // MARK: - 静态数据
 
-    static let lengths: [LengthOption] = [
+    // 计算属性而非 static let：static let 只求值一次，App 内切换语言后会残留旧文案
+    static var lengths: [LengthOption] { [
         .init(display: NSLocalizedString("短篇", comment: ""), detail: NSLocalizedString("10-15页", comment: ""), value: "short"),
         .init(display: NSLocalizedString("中篇", comment: ""), detail: NSLocalizedString("20-30页", comment: ""), value: "medium"),
         .init(display: NSLocalizedString("长篇", comment: ""), detail: NSLocalizedString("25-35页", comment: ""), value: "long"),
-    ]
+    ] }
 
-    static let languages: [LanguageOption] = [
+    static var languages: [LanguageOption] { [
         .init(display: NSLocalizedString("中文（简体）", comment: ""), value: "zh"),
         .init(display: NSLocalizedString("中文（繁體）", comment: ""), value: "zh-Hant"),
         .init(display: "English",      value: "en"),
@@ -43,9 +44,9 @@ class ParamsPickerViewController: UIViewController {
         .init(display: "Português",    value: "pt"),
         .init(display: "Español",      value: "es"),
         .init(display: "Русский",      value: "ru"),
-    ]
+    ] }
 
-    static let scenes: [String] = [
+    static var scenes: [String] { [
         NSLocalizedString("通用", comment: ""), NSLocalizedString("分析报告", comment: ""), NSLocalizedString("教学课件", comment: ""),
         NSLocalizedString("宣传材料", comment: ""), NSLocalizedString("公众演讲", comment: ""), NSLocalizedString("在线媒体", comment: ""),
         NSLocalizedString("公告", comment: ""), NSLocalizedString("研究报告", comment: ""), NSLocalizedString("学术会议", comment: ""),
@@ -53,14 +54,14 @@ class ParamsPickerViewController: UIViewController {
         NSLocalizedString("解决方案", comment: ""), NSLocalizedString("产品介绍", comment: ""), NSLocalizedString("会议流程", comment: ""),
         NSLocalizedString("年度计划", comment: ""), NSLocalizedString("年度总结", comment: ""), NSLocalizedString("健康科普", comment: ""),
         NSLocalizedString("财务报告", comment: ""), NSLocalizedString("项目计划书", comment: ""), NSLocalizedString("商业博文", comment: ""),
-    ]
+    ] }
 
-    static let audiences: [String] = [
+    static var audiences: [String] { [
         NSLocalizedString("大众", comment: ""), NSLocalizedString("投资者", comment: ""), NSLocalizedString("商业", comment: ""),
         NSLocalizedString("学生", comment: ""), NSLocalizedString("教师", comment: ""), NSLocalizedString("老板", comment: ""),
         NSLocalizedString("面试官", comment: ""), NSLocalizedString("员工", comment: ""), NSLocalizedString("同事同行", comment: ""),
         NSLocalizedString("在线访客", comment: ""), NSLocalizedString("组员", comment: ""),
-    ]
+    ] }
 
     // MARK: - 选择结果
 

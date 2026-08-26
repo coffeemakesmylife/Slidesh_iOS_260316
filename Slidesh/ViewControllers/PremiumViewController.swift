@@ -30,11 +30,12 @@ struct PremiumPlan: Equatable {
         }
     }
 
-    static let allPlans: [PremiumPlan] = [
+    // 计算属性而非 static let：static let 只求值一次，App 内切换语言后会残留旧文案
+    static var allPlans: [PremiumPlan] { [
         PremiumPlan(id: "week",  title: NSLocalizedString("周订阅", comment: ""), tag: nil,                                        priceStr: "¥12.00",  priceDouble: 12.00,  subtext: NSLocalizedString("每天低至 ¥1.71", comment: ""),  disclaimer: NSLocalizedString("每天仅¥1.7无限次使用，到期自动续期，随时可取消", comment: "")),
         PremiumPlan(id: "month", title: NSLocalizedString("月订阅", comment: ""), tag: NSLocalizedString("限时折扣", comment: ""), priceStr: "¥18.00",  priceDouble: 18.00,  subtext: NSLocalizedString("每天低至 ¥0.60", comment: ""),  disclaimer: NSLocalizedString("首月¥18，之后¥38每月包含无限次使用，随时可取消", comment: "")),
         PremiumPlan(id: "year",  title: NSLocalizedString("年订阅", comment: ""), tag: NSLocalizedString("最受欢迎", comment: ""), priceStr: "¥198.00", priceDouble: 198.00, subtext: NSLocalizedString("每月低至 ¥16.50", comment: ""), disclaimer: NSLocalizedString("每年包含无限次使用，到期自动续期，随时可取消", comment: ""))
-    ]
+    ] }
 }
 
 // MARK: - PremiumViewController

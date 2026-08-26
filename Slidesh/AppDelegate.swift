@@ -20,6 +20,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         ZXRequestBlock.disableHttpProxy()
 
+        // 应用 App 内语言设置（必须在构建任何 UI 之前）
+        LanguageManager.shared.applyLanguage()
+
         // 从 Keychain 获取或生成用户唯一标识
         userId = generateOrRetrieveUserId()
 
