@@ -79,7 +79,7 @@ class TemplatePreviewSheet: UIViewController {
         view.addSubview(tagsStack)
 
         let tagTexts: [String] = [
-            template.num > 0 ? "\(template.num)页" : "",
+            template.num > 0 ? String(format: NSLocalizedString("%d 页", comment: ""), template.num) : "",
             template.category,
             template.style,
         ].filter { !$0.isEmpty }

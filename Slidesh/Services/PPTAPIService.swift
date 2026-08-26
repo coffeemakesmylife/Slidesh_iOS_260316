@@ -352,7 +352,7 @@ class PPTAPIService {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let code = json["code"] as? Int,
               code != 0 && code != 200 else { return nil }
-        let msg = json["msg"] as? String ?? "服务器错误（code: \(code)）"
+        let msg = json["msg"] as? String ?? String(format: NSLocalizedString("服务器错误（code: %d）", comment: ""), code)
         print("❌ 服务端错误 code=\(code)：\(msg)")
         return .serverError(msg)
     }
@@ -455,10 +455,10 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL:           return "无效的请求地址"
-        case .noData:               return "服务器无响应"
-        case .decryptFailed:        return "数据解密失败"
-        case .parseTaskIdFailed:    return "任务创建失败，无法获取 taskId"
+        case .invalidURL:           return NSLocalizedString("无效的请求地址", comment: "")
+        case .noData:               return NSLocalizedString("服务器无响应", comment: "")
+        case .decryptFailed:        return NSLocalizedString("数据解密失败", comment: "")
+        case .parseTaskIdFailed:    return NSLocalizedString("任务创建失败，无法获取 taskId", comment: "")
         case .serverError(let msg): return msg
         }
     }

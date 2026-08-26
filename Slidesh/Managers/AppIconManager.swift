@@ -25,11 +25,11 @@ final class AppIconManager {
 
     // 新增图标只需在此数组追加一个 AppIconEntry，并在 Info.plist 和项目文件里同步添加
     let icons: [AppIconEntry] = [
-        AppIconEntry(identifier: "IconLight",  displayName: "默认"),
-        AppIconEntry(identifier: "IconDark",   displayName: "深色"),
-        AppIconEntry(identifier: "IconLight",  displayName: "浅色"),
-        AppIconEntry(identifier: "IconBadge",  displayName: "徽章"),
-        AppIconEntry(identifier: "IconComics", displayName: "漫画"),
+        AppIconEntry(identifier: "IconLight",  displayName: NSLocalizedString("默认", comment: "")),
+        AppIconEntry(identifier: "IconDark",   displayName: NSLocalizedString("深色", comment: "")),
+        AppIconEntry(identifier: "IconLight",  displayName: NSLocalizedString("浅色", comment: "")),
+        AppIconEntry(identifier: "IconBadge",  displayName: NSLocalizedString("徽章", comment: "")),
+        AppIconEntry(identifier: "IconComics", displayName: NSLocalizedString("漫画", comment: "")),
     ]
 
     /// 当前使用的图标 identifier（nil = 主图标）

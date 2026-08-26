@@ -100,7 +100,7 @@ final class ConvertAPIService: NSObject {
             path = "/v1/api/document/pdf/pdftofile"
             body.appendField("type", value: "WORD", boundary: boundary)
             guard let file = files.first else {
-                return .failure(APIError.serverError("未选择文件"))
+                return .failure(APIError.serverError(NSLocalizedString("未选择文件", comment: "")))
             }
             if let err = body.appendFile(field: "file", url: file, boundary: boundary, mimeType: mimeType(for: file)) {
                 return .failure(err)
@@ -111,7 +111,7 @@ final class ConvertAPIService: NSObject {
             path = "/v1/api/document/pdf/pdftofile"
             body.appendField("type", value: outputFormat ?? "WORD", boundary: boundary)
             guard let file = files.first else {
-                return .failure(APIError.serverError("未选择文件"))
+                return .failure(APIError.serverError(NSLocalizedString("未选择文件", comment: "")))
             }
             if let err = body.appendFile(field: "file", url: file, boundary: boundary, mimeType: mimeType(for: file)) {
                 return .failure(err)
@@ -130,7 +130,7 @@ final class ConvertAPIService: NSObject {
                 // 两个文件合并：file1 / file2
                 path = "/v1/api/document/pdf/mergetwopdf"
                 guard files.count >= 2 else {
-                    return .failure(APIError.serverError("合并需要至少 2 个文件"))
+                    return .failure(APIError.serverError(NSLocalizedString("合并需要至少 2 个文件", comment: "")))
                 }
                 if let err = body.appendFile(field: "file1", url: files[0], boundary: boundary, mimeType: mimeType(for: files[0])) {
                     return .failure(err)
@@ -144,7 +144,7 @@ final class ConvertAPIService: NSObject {
             path = "/v1/api/document/word/wordtofile"
             body.appendField("type", value: outputFormat ?? "PDF", boundary: boundary)
             guard let file = files.first else {
-                return .failure(APIError.serverError("未选择文件"))
+                return .failure(APIError.serverError(NSLocalizedString("未选择文件", comment: "")))
             }
             if let err = body.appendFile(field: "file", url: file, boundary: boundary, mimeType: mimeType(for: file)) {
                 return .failure(err)
@@ -154,7 +154,7 @@ final class ConvertAPIService: NSObject {
             path = "/v1/api/document/excel/exceltofile"
             body.appendField("type", value: outputFormat ?? "PDF", boundary: boundary)
             guard let file = files.first else {
-                return .failure(APIError.serverError("未选择文件"))
+                return .failure(APIError.serverError(NSLocalizedString("未选择文件", comment: "")))
             }
             if let err = body.appendFile(field: "file", url: file, boundary: boundary, mimeType: mimeType(for: file)) {
                 return .failure(err)
@@ -164,7 +164,7 @@ final class ConvertAPIService: NSObject {
             path = "/v1/api/document/ppt/ppttofile"
             body.appendField("type", value: outputFormat ?? "PDF", boundary: boundary)
             guard let file = files.first else {
-                return .failure(APIError.serverError("未选择文件"))
+                return .failure(APIError.serverError(NSLocalizedString("未选择文件", comment: "")))
             }
             if let err = body.appendFile(field: "file", url: file, boundary: boundary, mimeType: mimeType(for: file)) {
                 return .failure(err)
@@ -173,7 +173,7 @@ final class ConvertAPIService: NSObject {
         case .fileToImage:
             path = "/v1/api/document/images/filetoimages"
             guard let file = files.first else {
-                return .failure(APIError.serverError("未选择文件"))
+                return .failure(APIError.serverError(NSLocalizedString("未选择文件", comment: "")))
             }
             if let err = body.appendFile(field: "file", url: file, boundary: boundary, mimeType: mimeType(for: file)) {
                 return .failure(err)
@@ -206,7 +206,7 @@ final class ConvertAPIService: NSObject {
 
         // 检查业务错误码
         if let code = json["code"] as? Int, code != 0 && code != 200 {
-            let msg = json["msg"] as? String ?? "服务器错误（code: \(code)）"
+            let msg = json["msg"] as? String ?? String(format: NSLocalizedString("服务器错误（code: %d）", comment: ""), code)
             DispatchQueue.main.async { completion(.failure(APIError.serverError(msg))) }
             return
         }
@@ -236,7 +236,7 @@ final class ConvertAPIService: NSObject {
                 #if DEBUG
                 print("[ConvertAPI] newslist dict 未识别结构：\(dict)")
                 #endif
-                DispatchQueue.main.async { completion(.failure(APIError.serverError("转换结果解析失败，请重试"))) }
+                DispatchQueue.main.async { completion(.failure(APIError.serverError(NSLocalizedString("转换结果解析失败，请重试", comment: "")))) }
                 return
             }
         } else if let arr = newslist as? [String] {
@@ -246,7 +246,7 @@ final class ConvertAPIService: NSObject {
             #if DEBUG
             print("[ConvertAPI] newslist 未识别类型：\(String(describing: newslist))")
             #endif
-            DispatchQueue.main.async { completion(.failure(APIError.serverError("转换结果解析失败，请重试"))) }
+            DispatchQueue.main.async { completion(.failure(APIError.serverError(NSLocalizedString("转换结果解析失败，请重试", comment: "")))) }
             return
         }
 
@@ -254,7 +254,7 @@ final class ConvertAPIService: NSObject {
         if currentTool == .mergePDF {
             let remoteURLs = urlStrings.compactMap { parseURL(from: $0) }
             guard !remoteURLs.isEmpty else {
-                DispatchQueue.main.async { completion(.failure(APIError.serverError("转换结果解析失败，请重试"))) }
+                DispatchQueue.main.async { completion(.failure(APIError.serverError(NSLocalizedString("转换结果解析失败，请重试", comment: "")))) }
                 return
             }
             DispatchQueue.main.async { completion(.success(remoteURLs)) }
@@ -310,7 +310,7 @@ final class ConvertAPIService: NSObject {
                 }
                 // 检查 HTTP 状态码，非 2xx 视为下载失败
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    let err = APIError.serverError("文件下载失败（HTTP \(http.statusCode)），请重试")
+                    let err = APIError.serverError(String(format: NSLocalizedString("文件下载失败（HTTP %d），请重试", comment: ""), http.statusCode))
                     DispatchQueue.main.async { completion(.failure(err)) }
                     return
                 }

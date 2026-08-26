@@ -807,8 +807,8 @@ extension ConvertJobViewController: UIDocumentPickerDelegate {
         if isExportPicker {
             isExportPicker = false
             // 导出完成，提示用户
-            let alert = UIAlertController(title: "已保存到文件 App", message: nil, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
+            let alert = UIAlertController(title: NSLocalizedString("已保存到文件 App", comment: ""), message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: NSLocalizedString("好", comment: ""), style: .default))
             present(alert, animated: true)
         } else {
             // 选择输入文件

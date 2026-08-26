@@ -12,8 +12,8 @@ class NewProjectViewController: UIViewController {
 
     private var selectedLength   = "medium"   // short / medium / long
     private var selectedLanguage = "zh"       // 语言 API 值
-    private var selectedScene    = "通用"
-    private var selectedAudience = "大众"
+    private var selectedScene    = ParamsPickerViewController.scenes[0]
+    private var selectedAudience = ParamsPickerViewController.audiences[0]
 
     // MARK: - 预选模板（从模板列表页进入时设置）
 

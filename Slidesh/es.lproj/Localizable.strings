@@ -355,3 +355,19 @@
 "选择导出格式" = "Seleccionar formato de exportación";
 "Markdown 格式 (.md)" = "Formato Markdown (.md)";
 "纯文本格式 (.txt)" = "Formato texto plano (.txt)";
+
+"默认" = "Predeterminado";
+"深色" = "Oscuro";
+"浅色" = "Claro";
+"徽章" = "Insignia";
+"漫画" = "Cómic";
+"%d 页" = "%d páginas";
+"目录：" = "Índice:";
+"未选择文件" = "No se ha seleccionado ningún archivo";
+"合并需要至少 2 个文件" = "La combinación requiere al menos 2 archivos";
+"服务器错误（code: %d）" = "Error del servidor (código: %d)";
+"转换结果解析失败，请重试" = "No se pudo procesar el resultado de la conversión. Inténtalo de nuevo.";
+"文件下载失败（HTTP %d），请重试" = "Error al descargar el archivo (HTTP %d). Inténtalo de nuevo.";
+"服务器无响应" = "El servidor no responde";
+"数据解密失败" = "No se pudieron descifrar los datos";
+"任务创建失败，无法获取 taskId" = "No se pudo crear la tarea: falta taskId";

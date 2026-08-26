@@ -783,7 +783,7 @@ class OutlineViewController: UIViewController {
             case .theme:
                 lines.append("【\(section.title)】\n")
             case .toc:
-                lines.append("目录：")
+                lines.append(NSLocalizedString("目录：", comment: ""))
                 section.bullets.forEach { lines.append("  \($0.text)") }
                 lines.append("")
             case .chapter:

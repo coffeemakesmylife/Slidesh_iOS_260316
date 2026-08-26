@@ -355,3 +355,19 @@
 "选择导出格式" = "Exportformat auswählen";
 "Markdown 格式 (.md)" = "Markdown-Format (.md)";
 "纯文本格式 (.txt)" = "Nur-Text-Format (.txt)";
+
+"默认" = "Standard";
+"深色" = "Dunkel";
+"浅色" = "Hell";
+"徽章" = "Abzeichen";
+"漫画" = "Comic";
+"%d 页" = "%d Seiten";
+"目录：" = "Inhalt:";
+"未选择文件" = "Keine Datei ausgewählt";
+"合并需要至少 2 个文件" = "Zum Zusammenführen sind mindestens 2 Dateien erforderlich";
+"服务器错误（code: %d）" = "Serverfehler (Code: %d)";
+"转换结果解析失败，请重试" = "Konvertierungsergebnis konnte nicht gelesen werden. Bitte erneut versuchen.";
+"文件下载失败（HTTP %d），请重试" = "Datei-Download fehlgeschlagen (HTTP %d). Bitte erneut versuchen.";
+"服务器无响应" = "Keine Antwort vom Server";
+"数据解密失败" = "Entschlüsselung der Daten fehlgeschlagen";
+"任务创建失败，无法获取 taskId" = "Aufgabe konnte nicht erstellt werden: taskId fehlt";
