@@ -97,10 +97,10 @@ class ParamsPickerViewController: UIViewController {
 
     /// 内容定位当前激活的页签：0 = 场景，1 = 受众
     private var activeContextTab = 0
-    /// 场景/受众标签云展开状态（默认折叠仅显示精选 8 项，保持界面清爽）
+    /// 场景/受众标签云展开状态（默认折叠仅显示前 3 行，保持界面清爽）
     private var isScenesExpanded    = false
     private var isAudiencesExpanded = false
-    private let collapsedTagLimit   = 8
+    private let collapsedMaxRows    = 3
 
     // MARK: - 子视图
 
@@ -121,7 +121,7 @@ class ParamsPickerViewController: UIViewController {
     private let contextSegmented  = UISegmentedControl()
     private let contextBadgeLabel = UILabel()
     private let tagCloudView      = FlowTagCloudView()
-    private let expandButton      = UIButton(type: .system)
+    private let expandControl     = ExpandToggleControl()
     private let customTextField   = UITextField()
 
     // MARK: - Init
@@ -420,21 +420,15 @@ class ParamsPickerViewController: UIViewController {
         contextSegmented.addTarget(self, action: #selector(contextTabChanged(_:)), for: .valueChanged)
         contextSegmented.translatesAutoresizingMaskIntoConstraints = false
 
-        // 自适应宽度流式标签云
+        // 自适应宽度流式标签云（支持预排版裁剪展开，零左上角飞入抖动）
         tagCloudView.translatesAutoresizingMaskIntoConstraints = false
         tagCloudView.onSelect = { [weak self] index in
             self?.handleTagSelected(index)
         }
 
-        // 展开/收起更多标签按钮
-        var expandCfg = UIButton.Configuration.plain()
-        expandCfg.baseForegroundColor = .appPrimary
-        expandCfg.imagePlacement      = .trailing
-        expandCfg.imagePadding        = 4
-        expandCfg.contentInsets       = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
-        expandButton.configuration = expandCfg
-        expandButton.addTarget(self, action: #selector(toggleExpandTags), for: .touchUpInside)
-        expandButton.translatesAutoresizingMaskIntoConstraints = false
+        // 展开/收起切换控件（文字无重影，箭头平滑 180° 旋转）
+        expandControl.addTarget(self, action: #selector(toggleExpandTags), for: .touchUpInside)
+        expandControl.translatesAutoresizingMaskIntoConstraints = false
 
         // 内嵌快捷自定义输入行（随时直接输入，无需先找“自定义”格子）
         let customContainer = UIView()
@@ -470,7 +464,7 @@ class ParamsPickerViewController: UIViewController {
             customTextField.bottomAnchor.constraint(equalTo: customContainer.bottomAnchor),
         ])
 
-        let innerStack = UIStackView(arrangedSubviews: [contextSegmented, tagCloudView, expandButton, customContainer])
+        let innerStack = UIStackView(arrangedSubviews: [contextSegmented, tagCloudView, expandControl, customContainer])
         innerStack.axis      = .vertical
         innerStack.spacing   = 14
         innerStack.alignment = .fill
@@ -493,7 +487,7 @@ class ParamsPickerViewController: UIViewController {
         Haptics.selection()
         view.endEditing(true)
         activeContextTab = sender.selectedSegmentIndex
-        syncContextStudio(animated: true)
+        syncContextStudio(tabSwitched: true, animated: true)
     }
 
     @objc private func toggleExpandTags() {
@@ -503,7 +497,7 @@ class ParamsPickerViewController: UIViewController {
         } else {
             isAudiencesExpanded.toggle()
         }
-        syncContextStudio(animated: true)
+        syncContextStudio(tabSwitched: false, animated: true)
     }
 
     private func handleTagSelected(_ index: Int) {
@@ -516,7 +510,7 @@ class ParamsPickerViewController: UIViewController {
             selection.audienceIndex = index
             customTextField.text = ""
         }
-        syncContextStudio(animated: false)
+        syncContextSelectionHighlightOnly()
         updateSummaryBanner(animated: true)
     }
 
@@ -538,7 +532,7 @@ class ParamsPickerViewController: UIViewController {
     private func syncAllUI(animated: Bool) {
         syncLengthCards(animated: animated)
         syncLanguageUI()
-        syncContextStudio(animated: animated)
+        syncContextStudio(tabSwitched: true, animated: false)
         updateSummaryBanner(animated: false)
     }
 
@@ -548,38 +542,48 @@ class ParamsPickerViewController: UIViewController {
         }
     }
 
-    private func syncContextStudio(animated: Bool) {
-        let isScene   = (activeContextTab == 0)
-        let allItems  = isScene ? Self.scenes : Self.audiences
-        let curIndex  = isScene ? selection.sceneIndex : selection.audienceIndex
-        let isCustom  = curIndex >= allItems.count
-        var expanded  = isScene ? isScenesExpanded : isAudiencesExpanded
+    private func syncContextStudio(tabSwitched: Bool, animated: Bool) {
+        let isScene  = (activeContextTab == 0)
+        let allItems = isScene ? Self.scenes : Self.audiences
+        let curIndex = isScene ? selection.sceneIndex : selection.audienceIndex
+        let isCustom = curIndex >= allItems.count
+        var expanded = isScene ? isScenesExpanded : isAudiencesExpanded
 
-        // 如果当前选中项在折叠区间之外，自动展开以保证选中态立即可见
-        if !isCustom && curIndex >= collapsedTagLimit && !expanded {
-            expanded = true
-            if isScene { isScenesExpanded = true } else { isAudiencesExpanded = true }
-        }
-
-        let visibleItems = expanded ? allItems : Array(allItems.prefix(collapsedTagLimit))
         let selectedInCloud: Int? = isCustom ? nil : curIndex
 
-        tagCloudView.configure(items: visibleItems, selectedIndex: selectedInCloud)
+        if tabSwitched {
+            // 先确保已有精确宽度，避免新建标签从 (0, 0) 飞入
+            view.layoutIfNeeded()
 
-        // 展开/收起按钮
-        let needsExpandControl = allItems.count > collapsedTagLimit
-        expandButton.isHidden = !needsExpandControl
-        if needsExpandControl {
-            var cfg = expandButton.configuration ?? .plain()
+            // 无动画完成全部标签的最终坐标排布
+            UIView.performWithoutAnimation {
+                tagCloudView.loadItems(
+                    allItems,
+                    selectedIndex: selectedInCloud,
+                    collapsedMaxRows: collapsedMaxRows
+                )
+                // 若当前已选项位于折叠区外，自动展开
+                if let sel = selectedInCloud, !expanded, tagCloudView.isItemHiddenWhenCollapsed(at: sel) {
+                    expanded = true
+                    if isScene { isScenesExpanded = true } else { isAudiencesExpanded = true }
+                }
+                if animated {
+                    tagCloudView.alpha = 0
+                }
+            }
+        }
+
+        // 更新目标高度（抽屉式展开/收起或跨 Tab 高度平滑过渡）
+        tagCloudView.setExpanded(expanded, animated: animated)
+
+        // 同步展开/收起按钮
+        let canCollapse = tagCloudView.canCollapse
+        expandControl.isHidden = !canCollapse
+        if canCollapse {
             let titleText = expanded
                 ? NSLocalizedString("收起", comment: "")
                 : "\(NSLocalizedString("展开全部", comment: "")) (\(allItems.count))"
-            var attr = AttributedString(titleText)
-            attr.font = .systemFont(ofSize: 13, weight: .medium)
-            cfg.attributedTitle = attr
-            let symCfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-            cfg.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down", withConfiguration: symCfg)
-            expandButton.configuration = cfg
+            expandControl.configure(title: titleText, expanded: expanded, animated: animated)
         }
 
         // 自定义输入框同步
@@ -591,9 +595,21 @@ class ParamsPickerViewController: UIViewController {
         syncContextBadge()
 
         if animated {
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut]) {
+            UIView.animate(
+                withDuration: 0.30,
+                delay: 0,
+                usingSpringWithDamping: 0.88,
+                initialSpringVelocity: 0.2,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
                 self.view.layoutIfNeeded()
+                if tabSwitched {
+                    self.tagCloudView.alpha = 1
+                }
             }
+        } else {
+            tagCloudView.alpha = 1
+            view.layoutIfNeeded()
         }
     }
 
@@ -852,24 +868,113 @@ private final class SlideStackVisualView: UIView {
     }
 }
 
-// MARK: - FlowTagCloudView（自适应宽度的流式圆角药丸标签云）
+// MARK: - ExpandToggleControl（无文字重影 + 180° 丝滑旋转箭头）
+
+private final class ExpandToggleControl: UIControl {
+
+    private let titleLabel  = UILabel()
+    private let chevronView = UIImageView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setup()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func setup() {
+        titleLabel.font      = .systemFont(ofSize: 13, weight: .medium)
+        titleLabel.textColor = .appPrimary
+        titleLabel.isUserInteractionEnabled = false
+
+        let cfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        chevronView.image       = UIImage(systemName: "chevron.down", withConfiguration: cfg)
+        chevronView.tintColor   = .appPrimary
+        chevronView.contentMode = .scaleAspectFit
+        chevronView.isUserInteractionEnabled = false
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, chevronView])
+        stack.axis      = .horizontal
+        stack.spacing   = 4
+        stack.alignment = .center
+        stack.isUserInteractionEnabled = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 30),
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    func configure(title: String, expanded: Bool, animated: Bool) {
+        // 文本在无动画块中即时更新，杜绝交叉淡入重影
+        UIView.performWithoutAnimation {
+            self.titleLabel.text = title
+            self.layoutIfNeeded()
+        }
+        let targetTransform = expanded ? CGAffineTransform(rotationAngle: .pi) : .identity
+        if animated {
+            UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseInOut]) {
+                self.chevronView.transform = targetTransform
+            }
+        } else {
+            chevronView.transform = targetTransform
+        }
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.1) {
+                self.alpha = self.isHighlighted ? 0.55 : 1.0
+            }
+        }
+    }
+}
+
+// MARK: - FlowTagCloudView（预排版 + 抽屉式裁剪展开，杜绝标签从左上角飞入）
 
 private final class FlowTagCloudView: UIView {
 
     var onSelect: ((Int) -> Void)?
 
     private var buttons: [TagPillButton] = []
+    private var buttonRows: [Int] = []
     private var selectedIndex: Int?
-    private var cachedHeight: CGFloat = 0
+    private var collapsedMaxRows: Int = 3
+    private var isExpanded: Bool = false
+    private var lastLaidOutWidth: CGFloat = 0
+
+    private var collapsedHeight: CGFloat = 0
+    private var expandedHeight:  CGFloat = 0
+    private(set) var canCollapse: Bool   = false
+
+    private lazy var heightConstraint: NSLayoutConstraint = {
+        let c = heightAnchor.constraint(equalToConstant: 0)
+        c.priority = .defaultHigh
+        return c
+    }()
 
     private let horizontalSpacing: CGFloat = 8
     private let verticalSpacing:   CGFloat = 8
     private let pillHeight:        CGFloat = 34
 
-    func configure(items: [String], selectedIndex: Int?) {
-        self.selectedIndex = selectedIndex
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        heightConstraint.isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// 一次性加载完整标签并在无动画下排好所有标签的最终位置
+    func loadItems(_ items: [String], selectedIndex: Int?, collapsedMaxRows: Int) {
+        self.selectedIndex    = selectedIndex
+        self.collapsedMaxRows = collapsedMaxRows
         buttons.forEach { $0.removeFromSuperview() }
         buttons.removeAll()
+        buttonRows.removeAll()
 
         for (idx, title) in items.enumerated() {
             let btn = TagPillButton(title: title)
@@ -880,8 +985,35 @@ private final class FlowTagCloudView: UIView {
             buttons.append(btn)
         }
 
-        setNeedsLayout()
-        invalidateIntrinsicContentSize()
+        lastLaidOutWidth = 0
+        recomputeLayout(forWidth: effectiveWidth())
+    }
+
+    /// 切换展开/收起：所有标签原地不动，仅更新高度约束与折叠行透明度
+    func setExpanded(_ expanded: Bool, animated: Bool) {
+        isExpanded = expanded
+        let targetH = (expanded || !canCollapse) ? expandedHeight : collapsedHeight
+        heightConstraint.constant = targetH
+
+        let applyRowAlpha = {
+            for (idx, btn) in self.buttons.enumerated() {
+                let row = idx < self.buttonRows.count ? self.buttonRows[idx] : 0
+                let visible = expanded || row < self.collapsedMaxRows
+                btn.alpha = visible ? 1.0 : 0.0
+            }
+        }
+        if animated {
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction]) {
+                applyRowAlpha()
+            }
+        } else {
+            applyRowAlpha()
+        }
+    }
+
+    func isItemHiddenWhenCollapsed(at index: Int) -> Bool {
+        guard index < buttonRows.count else { return false }
+        return buttonRows[index] >= collapsedMaxRows
     }
 
     func updateSelectedIndex(_ index: Int?) {
@@ -897,32 +1029,47 @@ private final class FlowTagCloudView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let maxW = bounds.width
-        guard maxW > 0 else { return }
-
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-
-        for btn in buttons {
-            let size = btn.intrinsicContentSize
-            let itemW = min(size.width, maxW)
-            if x > 0 && x + itemW > maxW {
-                x = 0
-                y += pillHeight + verticalSpacing
-            }
-            btn.frame = CGRect(x: x, y: y, width: itemW, height: pillHeight)
-            x += itemW + horizontalSpacing
-        }
-
-        let newHeight = buttons.isEmpty ? 0 : (y + pillHeight)
-        if abs(newHeight - cachedHeight) > 0.5 {
-            cachedHeight = newHeight
-            invalidateIntrinsicContentSize()
+        let w = bounds.width
+        guard w > 0, abs(w - lastLaidOutWidth) > 0.5 else { return }
+        UIView.performWithoutAnimation {
+            recomputeLayout(forWidth: w)
+            setExpanded(isExpanded, animated: false)
         }
     }
 
-    override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: cachedHeight)
+    private func effectiveWidth() -> CGFloat {
+        if bounds.width > 0 { return bounds.width }
+        if let superW = superview?.bounds.width, superW > 0 { return superW }
+        // 首次尚未布局时用屏幕宽度扣除外边距估算，确保按钮立即获得真实坐标而非 (0, 0)
+        return max(260, UIScreen.main.bounds.width - 68)
+    }
+
+    private func recomputeLayout(forWidth maxW: CGFloat) {
+        guard maxW > 0 else { return }
+        lastLaidOutWidth = maxW
+
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var row = 0
+        buttonRows = Array(repeating: 0, count: buttons.count)
+
+        for (idx, btn) in buttons.enumerated() {
+            let itemW = min(btn.intrinsicContentSize.width, maxW)
+            if x > 0 && x + itemW > maxW {
+                x = 0
+                y += pillHeight + verticalSpacing
+                row += 1
+            }
+            btn.frame = CGRect(x: x, y: y, width: itemW, height: pillHeight)
+            buttonRows[idx] = row
+            x += itemW + horizontalSpacing
+        }
+
+        let totalRows = buttons.isEmpty ? 0 : (row + 1)
+        expandedHeight  = totalRows == 0 ? 0 : (CGFloat(totalRows) * pillHeight + CGFloat(totalRows - 1) * verticalSpacing)
+        let visibleRows = min(totalRows, collapsedMaxRows)
+        collapsedHeight = visibleRows == 0 ? 0 : (CGFloat(visibleRows) * pillHeight + CGFloat(visibleRows - 1) * verticalSpacing)
+        canCollapse     = totalRows > collapsedMaxRows
     }
 }
 

@@ -30,6 +30,7 @@ class NewProjectViewController: UIViewController {
     private let cardView         = UIView()
     private let themeTextView    = UITextView()
     private let placeholderLabel = UILabel()
+    private let clearThemeButton = UIButton(type: .system)
     private let paramsScrollView = UIScrollView()
     private let paramsStack      = UIStackView()
     private let generateButton   = UIButton(type: .system)
@@ -268,16 +269,32 @@ class NewProjectViewController: UIViewController {
         placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(placeholderLabel)
 
+        // 快捷清空按钮：有输入内容时显示，一键清空主题（含插入的主题灵感）
+        let clearCfg = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+        clearThemeButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: clearCfg), for: .normal)
+        clearThemeButton.tintColor = .appTextTertiary
+        clearThemeButton.alpha = 0
+        clearThemeButton.isHidden = true
+        clearThemeButton.accessibilityLabel = NSLocalizedString("清空", comment: "")
+        clearThemeButton.addTarget(self, action: #selector(clearThemeTapped), for: .touchUpInside)
+        clearThemeButton.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(clearThemeButton)
+
         // 动态高度约束
         textViewHeightConstraint = themeTextView.heightAnchor.constraint(equalToConstant: minInputHeight)
 
         NSLayoutConstraint.activate([
             container.topAnchor.constraint(equalTo: cardView.topAnchor, constant: 14),
             container.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 16),
-            container.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -16),
+            container.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -12),
+
+            clearThemeButton.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
+            clearThemeButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            clearThemeButton.widthAnchor.constraint(equalToConstant: 32),
+            clearThemeButton.heightAnchor.constraint(equalToConstant: 32),
 
             themeTextView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            themeTextView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            themeTextView.trailingAnchor.constraint(equalTo: clearThemeButton.leadingAnchor, constant: -4),
             themeTextView.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
             textViewHeightConstraint,
             themeTextView.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
@@ -287,6 +304,25 @@ class NewProjectViewController: UIViewController {
         ])
 
         return container
+    }
+
+    @objc private func clearThemeTapped() {
+        Haptics.lightImpact()
+        themeTextView.text = ""
+        textViewDidChange(themeTextView)
+    }
+
+    private func updateClearButtonVisibility(hasText: Bool) {
+        if hasText {
+            guard clearThemeButton.isHidden else { return }
+            clearThemeButton.isHidden = false
+            UIView.animate(withDuration: 0.18) { self.clearThemeButton.alpha = 1 }
+        } else {
+            guard !clearThemeButton.isHidden else { return }
+            UIView.animate(withDuration: 0.16, animations: { self.clearThemeButton.alpha = 0 }) { _ in
+                self.clearThemeButton.isHidden = true
+            }
+        }
     }
 
     // MARK: - 主题建议浮层
@@ -819,7 +855,8 @@ extension NewProjectViewController: UIGestureRecognizerDelegate {
                            shouldReceive touch: UITouch) -> Bool {
         let point   = touch.location(in: view)
         let hitView = view.hitTest(point, with: nil)
-        // 命中的是 topicSuggestionsView 内的 chip 按钮 → 不拦截，让按钮自己处理
+        // 命中建议 chip 或快捷清空按钮时不拦截
+        if hitView === clearThemeButton { return false }
         return !(hitView is UIButton && hitView?.isDescendant(of: topicSuggestionsView) == true)
     }
 }
@@ -829,8 +866,10 @@ extension NewProjectViewController: UIGestureRecognizerDelegate {
 extension NewProjectViewController: UITextViewDelegate {
 
     func textViewDidChange(_ textView: UITextView) {
-        // 占位符显隐
-        placeholderLabel.isHidden = !textView.text.isEmpty
+        let hasText = !textView.text.isEmpty
+        // 占位符与快捷清空按钮显隐
+        placeholderLabel.isHidden = hasText
+        updateClearButtonVisibility(hasText: hasText)
 
         // 建议浮层：有文字→收起，清空→若有已选行业则重新展示
         if textView.text.isEmpty {
