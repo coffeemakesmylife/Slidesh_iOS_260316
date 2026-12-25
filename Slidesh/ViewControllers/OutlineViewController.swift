@@ -140,30 +140,22 @@ class OutlineViewController: UIViewController {
         super.viewWillAppear(animated)
         // 每次显示时刷新 Premium 状态，确保购买后立即生效
         Task { await QuotaManager.shared.refreshPremiumStatus() }
-        // 导航栏改为透明背景，与 SettingsViewController 一致
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        navigationController?.navigationBar.standardAppearance   = appearance
-        navigationController?.navigationBar.scrollEdgeAppearance = appearance
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        // 离开页面时恢复默认导航栏外观
-        let def = UINavigationBarAppearance()
-        def.configureWithDefaultBackground()
-        navigationController?.navigationBar.standardAppearance   = def
-        navigationController?.navigationBar.scrollEdgeAppearance = def
-
-        // 用户返回时，用最新编辑内容更新已保存的大纲
-        if isMovingFromParent && !sections.isEmpty {
-            let updated = OutlineRecord(
-                id:       taskId,
-                subject:  subject,
-                markdown: reconstructMarkdown(),
-                savedAt:  Date()
-            )
-            WorksStore.shared.saveOutline(updated)
+        // 返回上级页面时取消进行中的流式生成，并保存最新编辑的大纲
+        if isMovingFromParent {
+            sseTask?.cancel()
+            if !sections.isEmpty {
+                let updated = OutlineRecord(
+                    id:       taskId,
+                    subject:  subject,
+                    markdown: reconstructMarkdown(),
+                    savedAt:  Date()
+                )
+                WorksStore.shared.saveOutline(updated)
+            }
         }
     }
 
@@ -172,9 +164,8 @@ class OutlineViewController: UIViewController {
         title = NSLocalizedString("大纲生成", comment: "")
         view.backgroundColor = .systemGroupedBackground
         addMeshGradientBackground()
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "chevron.left"), style: .plain,
-            target: self, action: #selector(backTapped))
+        // 使用系统原生返回按钮，自动获得 iOS 26 液态玻璃底座与右滑返回手势
+        navigationItem.backButtonDisplayMode = .minimal
         hidesBottomBarWhenPushed = true
 
         setupBottomBar()
@@ -697,7 +688,7 @@ class OutlineViewController: UIViewController {
             guard canUse else {
                 let premiumVC = PremiumViewController()
                 premiumVC.onPurchased = { [weak self] in self?.regenerateTapped() }
-                let nav = UINavigationController(rootViewController: premiumVC)
+                let nav = CustomNavigationController(rootViewController: premiumVC)
                 nav.modalPresentationStyle = .fullScreen
                 self.present(nav, animated: true)
                 return
@@ -831,7 +822,7 @@ class OutlineViewController: UIViewController {
                 self.setTemplateBtnLoading(false)
                 let premiumVC = PremiumViewController()
                 premiumVC.onPurchased = { [weak self] in self?.templateTapped() }
-                let nav = UINavigationController(rootViewController: premiumVC)
+                let nav = CustomNavigationController(rootViewController: premiumVC)
                 nav.modalPresentationStyle = .fullScreen
                 self.present(nav, animated: true)
                 return
@@ -909,7 +900,7 @@ class OutlineViewController: UIViewController {
         }
         // 将预选模板 ID 传入，选择页加载完成后自动定位并高亮
         selector.preselectedTemplateId = preselectedTemplateId
-        let nav = UINavigationController(rootViewController: selector)
+        let nav = CustomNavigationController(rootViewController: selector)
         nav.modalPresentationStyle = .fullScreen
         present(nav, animated: true)
     }

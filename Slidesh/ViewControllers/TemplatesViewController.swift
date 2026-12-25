@@ -33,6 +33,7 @@ class TemplatesViewController: UIViewController {
     private let categoryView       = CategorySelectorView()
     private let filterBar          = FilterAndToggleBar()
     private var collectionView:    UICollectionView!
+    private let refreshControl     = UIRefreshControl()
     private var currentLayoutMode: LayoutMode = .grid
     private weak var footerView:   TemplatesFooterView?
 
@@ -78,7 +79,7 @@ class TemplatesViewController: UIViewController {
         filterBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(filterBar)
         NSLayoutConstraint.activate([
-            filterBar.topAnchor.constraint(equalTo: categoryView.bottomAnchor, constant: 4),
+            filterBar.topAnchor.constraint(equalTo: categoryView.bottomAnchor, constant: 6),
             filterBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             filterBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             filterBar.heightAnchor.constraint(equalToConstant: 44),
@@ -95,7 +96,10 @@ class TemplatesViewController: UIViewController {
                                 withReuseIdentifier: TemplatesFooterView.reuseID)
         collectionView.dataSource = self
         collectionView.delegate   = self
-        collectionView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 100, right: 0)
+        collectionView.contentInset = UIEdgeInsets(top: 10, left: 0, bottom: 96, right: 0)
+        refreshControl.tintColor = .appPrimary
+        refreshControl.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
+        collectionView.refreshControl = refreshControl
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(collectionView)
         NSLayoutConstraint.activate([
@@ -113,9 +117,47 @@ class TemplatesViewController: UIViewController {
             self?.selectedCategory = value
             self?.loadTemplates(reset: true)
         }
-        filterBar.onStyleFilter = { [weak self] in self?.showStylePicker() }
-        filterBar.onColorFilter = { [weak self] in self?.showColorPicker() }
+        filterBar.onStyleFilter  = { [weak self] in self?.showStylePicker() }
+        filterBar.onColorFilter  = { [weak self] in self?.showColorPicker() }
+        filterBar.onClearStyle   = { [weak self] in self?.clearStyleFilter() }
+        filterBar.onClearColor   = { [weak self] in self?.clearColorFilter() }
         filterBar.onLayoutToggle = { [weak self] mode in self?.switchLayout(to: mode) }
+    }
+
+    private func clearStyleFilter() {
+        selectedStyle = ""
+        filterBar.setStyleTitle(NSLocalizedString("风格", comment: ""), active: false)
+        loadTemplates(reset: true)
+    }
+
+    private func clearColorFilter() {
+        selectedColor = ""
+        filterBar.setColorTitle(NSLocalizedString("颜色", comment: ""), active: false, swatchColor: nil)
+        loadTemplates(reset: true)
+    }
+
+    @objc private func handlePullToRefresh() {
+        loadGeneration += 1
+        let generation = loadGeneration
+        isLoading = true
+        PPTAPIService.shared.fetchTemplates(
+            category:   selectedCategory.isEmpty ? nil : selectedCategory,
+            style:      selectedStyle.isEmpty    ? nil : selectedStyle,
+            themeColor: selectedColor.isEmpty    ? nil : selectedColor,
+            page:       1
+        ) { [weak self] result in
+            guard let self else { return }
+            self.refreshControl.endRefreshing()
+            guard self.loadGeneration == generation else { return }
+            self.isLoading = false
+            if case .success(let fresh) = result {
+                self.templates   = fresh
+                self.hasMore     = fresh.count >= 20
+                self.currentPage = 2
+                TemplateCache.shared.storeTemplates(key: self.currentCacheKey(), templates: fresh)
+                self.collectionView.reloadData()
+            }
+        }
     }
 
     // MARK: - API：筛选选项（带缓存）
@@ -306,23 +348,27 @@ class TemplatesViewController: UIViewController {
     private func switchLayout(to mode: LayoutMode) {
         currentLayoutMode = mode
         let layout = mode == .grid ? makeGridLayout() : makeListLayout()
-        if mode == .list {
-            // 网格→列表：固定尺寸约束不会因宽度变化产生拉伸，直接动画即可
-            for case let cell as TemplateCell in collectionView.visibleCells {
-                cell.applyMode(.list)
-            }
-            collectionView.setCollectionViewLayout(layout, animated: true)
-        } else {
-            // 列表→网格：先设置与目标网格图片等高的固定约束，动画结束后换回比例约束
-            let imageWidth = (collectionView.bounds.width - 20) / 2 - 20
-            let targetImageHeight = imageWidth * 0.62
-            for case let cell as TemplateCell in collectionView.visibleCells {
-                cell.prepareForGridTransition(expectedImageHeight: targetImageHeight)
-            }
-            collectionView.setCollectionViewLayout(layout, animated: true) { [weak self] _ in
-                for case let cell as TemplateCell in self?.collectionView.visibleCells ?? [] {
-                    cell.activateProportionalGridConstraint()
-                }
+
+        // 切换前记下锚点：是否停在顶部，以及当前最靠前的可见 item
+        let wasAtTop = collectionView.contentOffset.y <= -collectionView.adjustedContentInset.top + 1
+        let anchor   = collectionView.indexPathsForVisibleItems.min()
+
+        // 不用 setCollectionViewLayout 的位移动画：两种布局 cell 高度差很大，
+        // 它按绝对点数保留 contentOffset，动画过程会先滑走再被纠正，观感很差。
+        // 改为无动画换布局 + 立即校正偏移，整体套一层交叉淡入。
+        UIView.transition(with: collectionView, duration: 0.25,
+                          options: [.transitionCrossDissolve, .allowUserInteraction]) { [weak self] in
+            guard let self else { return }
+            self.collectionView.setCollectionViewLayout(layout, animated: false)
+            self.collectionView.layoutIfNeeded()
+
+            if wasAtTop {
+                self.collectionView.setContentOffset(
+                    CGPoint(x: 0, y: -self.collectionView.adjustedContentInset.top), animated: false)
+            } else if let anchor,
+                      anchor.section < self.collectionView.numberOfSections,
+                      anchor.item < self.collectionView.numberOfItems(inSection: anchor.section) {
+                self.collectionView.scrollToItem(at: anchor, at: .top, animated: false)
             }
         }
     }
@@ -330,30 +376,35 @@ class TemplatesViewController: UIViewController {
     // MARK: - CompositionalLayout
 
     private func makeGridLayout() -> UICollectionViewLayout {
+        // item 高度用 .estimated 而非 .fractionalHeight(1.0)：
+        // 后者会让 cell 撑满 group 的估算高度，多出的空白最终表现为封面图与标题之间的大间距
         let itemSize  = NSCollectionLayoutSize(widthDimension: .fractionalWidth(0.5),
-                                               heightDimension: .fractionalHeight(1.0))
+                                               heightDimension: .estimated(160))
         let item      = NSCollectionLayoutItem(layoutSize: itemSize)
         item.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6)
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0),
                                                heightDimension: .estimated(160))
         let group     = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item])
         let section   = NSCollectionLayoutSection(group: group)
-        section.interGroupSpacing    = 12
+        // cell 去掉父容器内边距后，行间距由布局本身给足（设计稿 14）
+        section.interGroupSpacing    = 14
         section.contentInsets        = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
         section.boundarySupplementaryItems = [makeFooterItem()]
         return UICollectionViewCompositionalLayout(section: section)
     }
 
     private func makeListLayout() -> UICollectionViewLayout {
+        // 设计稿的列表视图 = 单列的同款卡片（封面在上、标题在下），仅列数与网格不同
         let itemSize  = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0),
-                                               heightDimension: .absolute(110))
+                                               heightDimension: .estimated(260))
         let item      = NSCollectionLayoutItem(layoutSize: itemSize)
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0),
-                                               heightDimension: .absolute(110))
+                                               heightDimension: .estimated(260))
         let group     = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
         let section   = NSCollectionLayoutSection(group: group)
-        section.interGroupSpacing    = 10
-        section.contentInsets        = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+        section.interGroupSpacing    = 18
+        // 单列下封面会铺满整屏显得过大，左右留出更宽的边距把封面收窄（比例由 cell 的 16:10 约束保持）
+        section.contentInsets        = NSDirectionalEdgeInsets(top: 0, leading: 40, bottom: 0, trailing: 40)
         section.boundarySupplementaryItems = [makeFooterItem()]
         return UICollectionViewCompositionalLayout(section: section)
     }
@@ -372,32 +423,41 @@ class TemplatesViewController: UIViewController {
     private func showStylePicker() {
         let options = styleOptions.map { $0.name }
         let current = styleOptions.firstIndex { $0.value == selectedStyle } ?? 0
-        let picker  = FilterPickerViewController(title: NSLocalizedString("风格", comment: ""), options: options, selectedIndex: current)
-        picker.onSelect = { [weak self] index in
+        FilterPickerViewController.present(
+            from: self,
+            title: NSLocalizedString("风格", comment: ""),
+            options: options,
+            selectedIndex: current
+        ) { [weak self] index in
             guard let self, index < self.styleOptions.count else { return }
             let selected = self.styleOptions[index]
             self.selectedStyle = selected.value
             self.filterBar.setStyleTitle(selected.name, active: !selected.value.isEmpty)
             self.loadTemplates(reset: true)
         }
-        present(picker, animated: false)
     }
 
     private func showColorPicker() {
         let options  = colorOptions.map { $0.name }
         let current  = colorOptions.firstIndex { $0.value == selectedColor } ?? 0
-        // 将颜色 value 映射为 UIColor，第一个（全部）传 nil 用品牌渐变
         let swatches: [UIColor?] = colorOptions.map { Self.uiColor(forValue: $0.value) }
-        let picker   = FilterPickerViewController(title: NSLocalizedString("颜色", comment: ""), options: options,
-                                                  selectedIndex: current, colorSwatches: swatches)
-        picker.onSelect = { [weak self] index in
+        FilterPickerViewController.present(
+            from: self,
+            title: NSLocalizedString("颜色", comment: ""),
+            options: options,
+            selectedIndex: current,
+            colorSwatches: swatches
+        ) { [weak self] index in
             guard let self, index < self.colorOptions.count else { return }
             let selected = self.colorOptions[index]
             self.selectedColor = selected.value
-            self.filterBar.setColorTitle(selected.name, active: !selected.value.isEmpty)
+            self.filterBar.setColorTitle(
+                selected.name,
+                active: !selected.value.isEmpty,
+                swatchColor: Self.uiColor(forValue: selected.value)
+            )
             self.loadTemplates(reset: true)
         }
-        present(picker, animated: false)
     }
 
     /// 根据 API 返回的颜色 value 值映射为 UIColor，空字符串（全部）返回 nil
@@ -476,25 +536,34 @@ extension TemplatesViewController: UICollectionViewDelegate {
 
     func collectionView(_ collectionView: UICollectionView,
                         didSelectItemAt indexPath: IndexPath) {
+        Haptics.lightImpact()
         let template = templates[indexPath.item]
-        // 弹出模板预览底部弹窗
+        // 使用原生 Liquid Glass Sheet 弹出模板预览
         let sheet = TemplatePreviewSheet(template: template)
-        sheet.modalPresentationStyle = .pageSheet
-        if let sheetCtrl = sheet.sheetPresentationController {
-            sheetCtrl.detents = [.medium()]
-            sheetCtrl.prefersGrabberVisible = true
-            sheetCtrl.prefersScrollingExpandsWhenScrolledToEdge = false
-        }
         sheet.onUse = { [weak self, weak sheet] in
             sheet?.dismiss(animated: true) {
                 let newVC = NewProjectViewController()
                 newVC.preselectedTemplate = template
-                let nav = UINavigationController(rootViewController: newVC)
+                let nav = CustomNavigationController(rootViewController: newVC)
                 nav.modalPresentationStyle = .fullScreen
                 self?.present(nav, animated: true)
             }
         }
-        present(sheet, animated: true)
+        let detents: [UISheetPresentationController.Detent]
+        if #available(iOS 16.0, *) {
+            detents = [UISheetPresentationController.Detent.custom { ctx in
+                min(430, ctx.maximumDetentValue * 0.72)
+            }]
+        } else {
+            detents = [.medium()]
+        }
+        presentNativeSheet(
+            sheet,
+            detents: detents,
+            prefersGrabber: true,
+            prefersScrollingExpands: false,
+            wrapInNavigation: true
+        )
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

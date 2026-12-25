@@ -33,26 +33,25 @@ class PaywallSheet: UIViewController {
     static func show(from presentingVC: UIViewController, onPurchased: @escaping () -> Void) {
         let sheet = PaywallSheet()
         sheet.onPurchased = onPurchased
-        sheet.modalPresentationStyle = .pageSheet
-        if let sheetController = sheet.sheetPresentationController {
-            // 固定高度约 220pt
-            if #available(iOS 16.0, *) {
-                let detent = UISheetPresentationController.Detent.custom { _ in 220 }
-                sheetController.detents = [detent]
-            } else {
-                sheetController.detents = [.medium()]
-            }
-            sheetController.prefersGrabberVisible = true
-            sheetController.prefersScrollingExpandsWhenScrolledToEdge = false
+        let detents: [UISheetPresentationController.Detent]
+        if #available(iOS 16.0, *) {
+            detents = [UISheetPresentationController.Detent.custom { _ in 236 }]
+        } else {
+            detents = [.medium()]
         }
-        presentingVC.present(sheet, animated: true)
+        presentingVC.presentNativeSheet(
+            sheet,
+            detents: detents,
+            prefersGrabber: true,
+            prefersScrollingExpands: false
+        )
     }
 
     // MARK: - 生命周期
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .appCardBackground
+        configureNativeSheetBackground(fallback: .systemBackground)
         setupUI()
     }
 
@@ -86,13 +85,12 @@ class PaywallSheet: UIViewController {
         benefitLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(benefitLabel)
 
-        // 升级按钮
-        upgradeButton.setTitle(NSLocalizedString("查看升级计划  →", comment: ""), for: .normal)
-        upgradeButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-        upgradeButton.setTitleColor(.white, for: .normal)
-        upgradeButton.backgroundColor = .appGradientMid
-        upgradeButton.layer.cornerRadius = 28
-        upgradeButton.clipsToBounds = true
+        // 升级按钮（原生 Liquid Glass 强调样式）
+        var btnConfig = UIButton.Configuration.appProminentGlass(tint: .appPrimary, cornerStyle: .capsule)
+        var titleAttr = AttributedString(NSLocalizedString("查看升级计划  →", comment: ""))
+        titleAttr.font = .systemFont(ofSize: 17, weight: .semibold)
+        btnConfig.attributedTitle = titleAttr
+        upgradeButton.configuration = btnConfig
         upgradeButton.addTarget(self, action: #selector(upgradeTapped), for: .touchUpInside)
         upgradeButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(upgradeButton)
@@ -145,7 +143,7 @@ class PaywallSheet: UIViewController {
                 self?.onPurchased?()
             }
         }
-        let nav = UINavigationController(rootViewController: premiumVC)
+        let nav = CustomNavigationController(rootViewController: premiumVC)
         present(nav, animated: true)
     }
 }

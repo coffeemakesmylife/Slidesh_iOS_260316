@@ -619,8 +619,9 @@ class SettingsViewController: UIViewController {
     }
 
     @objc private func unlockPro() {
+        Haptics.lightImpact()
         let vc = PremiumViewController()
-        let nav = UINavigationController(rootViewController: vc)
+        let nav = CustomNavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .fullScreen
         present(nav, animated: true)
     }
@@ -639,7 +640,7 @@ class SettingsViewController: UIViewController {
             makeRow(sfSymbol: "creditcard", title: "显示付费界面") { [weak self] in
                 guard let self else { return }
                 let premiumVC = PremiumViewController()
-                let nav = UINavigationController(rootViewController: premiumVC)
+                let nav = CustomNavigationController(rootViewController: premiumVC)
                 nav.modalPresentationStyle = .fullScreen
                 present(nav, animated: true)
             },

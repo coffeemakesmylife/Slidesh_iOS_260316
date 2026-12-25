@@ -2,7 +2,7 @@
 //  SatisfactionSheet.swift
 //  Slidesh
 //
-//  满意度调查底部半屏弹窗，iOS 26 风格：系统 sheet 呈现，背景透明展示后方内容
+//  满意度调查底部半屏弹窗：使用原生 UISheetPresentationController 与 Liquid Glass 圆形互动按钮
 //
 
 import UIKit
@@ -25,26 +25,25 @@ final class SatisfactionSheet: UIViewController {
         let sheet = SatisfactionSheet()
         sheet.onPositive = onPositive
         sheet.onNegative = onNegative
-        sheet.modalPresentationStyle = .pageSheet
-        if let ctrl = sheet.sheetPresentationController {
-            if #available(iOS 16.0, *) {
-                let detent = UISheetPresentationController.Detent.custom { _ in 300 }
-                ctrl.detents = [detent]
-            } else {
-                ctrl.detents = [.medium()]
-            }
-            ctrl.prefersGrabberVisible  = false
-            ctrl.prefersScrollingExpandsWhenScrolledToEdge = false
+
+        let detents: [UISheetPresentationController.Detent]
+        if #available(iOS 16.0, *) {
+            detents = [UISheetPresentationController.Detent.custom { _ in 310 }]
+        } else {
+            detents = [.medium()]
         }
-        topVC.present(sheet, animated: true)
+
+        topVC.presentNativeSheet(
+            sheet,
+            detents: detents,
+            prefersGrabber: true,
+            prefersScrollingExpands: false,
+            wrapInNavigation: false
+        )
     }
 
     private static func topViewController() -> UIViewController? {
-        guard var top = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow })?.rootViewController
-        else { return nil }
+        guard var top = UIApplication.shared.activeKeyWindow?.rootViewController else { return nil }
         while let presented = top.presentedViewController { top = presented }
         return top
     }
@@ -53,36 +52,15 @@ final class SatisfactionSheet: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // 透明底，毛玻璃由系统 sheet 背景提供
-        view.backgroundColor = .clear
+        configureNativeSheetBackground(fallback: .systemBackground)
         setupUI()
     }
 
     // MARK: - 布局
 
     private func setupUI() {
-        // 毛玻璃背景层
-//        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-//        blur.translatesAutoresizingMaskIntoConstraints = false
-//        view.addSubview(blur)
-//        NSLayoutConstraint.activate([
-//            blur.topAnchor.constraint(equalTo: view.topAnchor),
-//            blur.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-//            blur.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-//            blur.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-//        ])
-
-        // 拖拽指示条
-        let pill = UIView()
-        pill.backgroundColor = UIColor.appTextPrimary.withAlphaComponent(0.18)
-        pill.layer.cornerRadius = 2
-        pill.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(pill)
-
-        // 当前 App 图标（使用 AppIconManager 获取预览图，无图则降级为渐变）
         let iconContainer = makeIconView()
 
-        // 标题
         let appName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String
             ?? Bundle.main.infoDictionary?["CFBundleName"] as? String
             ?? AppConfig.appName
@@ -92,76 +70,60 @@ final class SatisfactionSheet: UIViewController {
         titleLabel.textColor     = .appTextPrimary
         titleLabel.textAlignment = .center
 
-        // 副标题
         let subtitleLabel = UILabel()
         subtitleLabel.text          = NSLocalizedString("你的反馈帮助我们持续改进", comment: "")
         subtitleLabel.font          = .systemFont(ofSize: 15)
         subtitleLabel.textColor     = .appTextSecondary
         subtitleLabel.textAlignment = .center
 
-        // 按钮行
         let thumbDown = makeThumbButton(positive: false)
         let thumbUp   = makeThumbButton(positive: true)
         let buttonRow = UIStackView(arrangedSubviews: [thumbDown, thumbUp])
-        buttonRow.axis    = .horizontal
-        buttonRow.spacing = 48
+        buttonRow.axis      = .horizontal
+        buttonRow.spacing   = 44
         buttonRow.alignment = .center
 
-        // 主 StackView
         let stack = UIStackView(arrangedSubviews: [
             iconContainer, titleLabel, subtitleLabel, buttonRow
         ])
         stack.axis      = .vertical
         stack.alignment = .center
-        stack.spacing   = 12
-        stack.setCustomSpacing(20, after: subtitleLabel)
+        stack.spacing   = 10
+        stack.setCustomSpacing(24, after: subtitleLabel)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            // 拖拽条
-            pill.topAnchor.constraint(equalTo: view.topAnchor, constant: 14),
-            pill.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            pill.widthAnchor.constraint(equalToConstant: 36),
-            pill.heightAnchor.constraint(equalToConstant: 4),
+            iconContainer.widthAnchor.constraint(equalToConstant: 72),
+            iconContainer.heightAnchor.constraint(equalToConstant: 72),
 
-            // 图标尺寸
-            iconContainer.widthAnchor.constraint(equalToConstant: 80),
-            iconContainer.heightAnchor.constraint(equalToConstant: 80),
+            thumbDown.widthAnchor.constraint(equalToConstant: 88),
+            thumbDown.heightAnchor.constraint(equalToConstant: 88),
+            thumbUp.widthAnchor.constraint(equalToConstant: 88),
+            thumbUp.heightAnchor.constraint(equalToConstant: 88),
 
-            // 按钮尺寸
-            thumbDown.widthAnchor.constraint(equalToConstant: 100),
-            thumbDown.heightAnchor.constraint(equalToConstant: 100),
-            thumbUp.widthAnchor.constraint(equalToConstant: 100),
-            thumbUp.heightAnchor.constraint(equalToConstant: 100),
-
-            // stack 位置
-            stack.topAnchor.constraint(equalTo: pill.bottomAnchor, constant: 20),
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 34),
             stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             stack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
         ])
     }
 
-    // 当前选中 app 图标，无法读取时展示渐变兜底
     private func makeIconView() -> UIView {
         let container = UIView()
-        container.layer.cornerRadius = 20
+        container.layer.cornerRadius  = 18
         container.layer.masksToBounds = true
 
-        // 渐变兜底
         let grad = CAGradientLayer()
         grad.colors     = [UIColor.appGradientStart.cgColor, UIColor.appGradientEnd.cgColor]
         grad.startPoint = CGPoint(x: 0, y: 0)
         grad.endPoint   = CGPoint(x: 1, y: 1)
-        grad.frame      = CGRect(x: 0, y: 0, width: 80, height: 80)
+        grad.frame      = CGRect(x: 0, y: 0, width: 72, height: 72)
         container.layer.insertSublayer(grad, at: 0)
 
-        // 尝试读取当前 app icon
         let currentID = UIApplication.shared.alternateIconName
         let entries   = AppIconManager.shared.icons
-        if let entry = entries.first(where: { $0.identifier == currentID })
-            ?? entries.first,
+        if let entry = entries.first(where: { $0.identifier == currentID }) ?? entries.first,
            let img = AppIconManager.shared.previewImage(for: entry) {
             let iv = UIImageView(image: img)
             iv.contentMode = .scaleAspectFill
@@ -179,20 +141,17 @@ final class SatisfactionSheet: UIViewController {
         return container
     }
 
-    // 大圆形拇指按钮
+    /// 原生 Liquid Glass 圆形互动按钮
     private func makeThumbButton(positive: Bool) -> UIButton {
-        let btn = ThumbButton(type: .custom)
-        btn.isPositive = positive
         let symbolName = positive ? "hand.thumbsup.fill" : "hand.thumbsdown.fill"
-        let cfg = UIImage.SymbolConfiguration(pointSize: 32, weight: .medium)
-        btn.setImage(UIImage(systemName: symbolName, withConfiguration: cfg), for: .normal)
-        // 半透明背景 + 边框，在任意背景下保持通透感
-        btn.backgroundColor   = UIColor.appTextPrimary.withAlphaComponent(0.12)
-        btn.tintColor         = .appTextPrimary
-        btn.layer.cornerRadius = 50
-        btn.layer.borderWidth = 1.0
-        btn.layer.borderColor = UIColor.appTextPrimary.withAlphaComponent(0.25).cgColor
-        btn.clipsToBounds     = true
+        let cfg = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+
+        var buttonConfig = UIButton.Configuration.appGlass(cornerStyle: .capsule)
+        buttonConfig.image = UIImage(systemName: symbolName, withConfiguration: cfg)
+        buttonConfig.baseForegroundColor = positive ? .appPrimary : .appTextSecondary
+
+        let btn = ThumbButton(configuration: buttonConfig)
+        btn.isPositive = positive
         btn.addTarget(self, action: #selector(thumbTapped(_:)), for: .touchUpInside)
         return btn
     }
@@ -202,21 +161,21 @@ final class SatisfactionSheet: UIViewController {
     @objc private func thumbTapped(_ sender: UIButton) {
         guard !hasHandledAction else { return }
         hasHandledAction = true
+        Haptics.mediumImpact()
         let isPositive = (sender as? ThumbButton)?.isPositive ?? false
 
-        // 弹跳动画
         UIView.animate(withDuration: 0.08, animations: {
-            sender.transform = CGAffineTransform(scaleX: 1.3, y: 1.3)
+            sender.transform = CGAffineTransform(scaleX: 1.22, y: 1.22)
         }, completion: { _ in
-            UIView.animate(withDuration: 0.35,
+            UIView.animate(withDuration: 0.32,
                            delay: 0,
-                           usingSpringWithDamping: 0.45,
+                           usingSpringWithDamping: 0.5,
                            initialSpringVelocity: 0) {
                 sender.transform = .identity
             }
         })
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
             self?.dismiss(animated: true) {
                 if isPositive {
                     self?.onPositive?()
@@ -228,7 +187,6 @@ final class SatisfactionSheet: UIViewController {
     }
 }
 
-// 携带 isPositive 标记的按钮子类
 private final class ThumbButton: UIButton {
     var isPositive = false
 }

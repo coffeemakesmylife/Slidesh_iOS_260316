@@ -321,9 +321,7 @@ class StartupViewController: UIViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.view.window else { return }
             let main = CustomTabBarController()
-            UIView.transition(with: window, duration: 0.4, options: .transitionCrossDissolve, animations: {
-                window.rootViewController = main
-            })
+            window.setRootViewControllerSmoothly(main, duration: 0.3)
         }
     }
 
@@ -331,9 +329,7 @@ class StartupViewController: UIViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.view.window else { return }
             let onboarding = OnboardingViewController()
-            UIView.transition(with: window, duration: 0.4, options: .transitionCrossDissolve, animations: {
-                window.rootViewController = onboarding
-            })
+            window.setRootViewControllerSmoothly(onboarding, duration: 0.3)
         }
     }
 

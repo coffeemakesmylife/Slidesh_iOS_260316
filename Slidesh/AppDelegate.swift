@@ -11,8 +11,6 @@ import ZXRequestBlock
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
-    var window: UIWindow? = nil
-
     /// 用户唯一标识符，用于网络请求
     var userId = "1"
 
@@ -26,16 +24,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // 从 Keychain 获取或生成用户唯一标识
         userId = generateOrRetrieveUserId()
 
-        // 设置根视图控制器（由 StartupViewController 完成配置后切换到主界面）
-        self.window = UIWindow(frame: UIScreen.main.bounds)
-        window?.rootViewController = StartupViewController()
-        window?.makeKeyAndVisible()
-
-        // 恢复上次保存的主题（必须在 makeKeyAndVisible 之后）
-        if let w = window {
-            ThemeManager.shared.applyOnLaunch(to: w)
-        }
-
         // 清理旧版本遗留的缓存文件
         TemplateCache.shared.cleanupOrphanedFiles()
 
@@ -43,6 +31,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         Task { await QuotaManager.shared.startListening() }
 
         return true
+    }
+
+    // MARK: - UISceneSession Lifecycle
+
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        return UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
     }
 
     // MARK: - User ID Management

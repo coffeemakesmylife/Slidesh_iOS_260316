@@ -2,7 +2,8 @@
 //  ParamsPickerViewController.swift
 //  Slidesh
 //
-//  参数选择面板：篇幅长度、语言、场景、受众，配合 UISheetPresentationController medium detent 使用
+//  参数选择面板：篇幅长度、语言、场景、受众
+//  配合原生 UINavigationController + UISheetPresentationController 呈现 iOS 26 Liquid Glass Sheet
 //
 
 import UIKit
@@ -24,7 +25,7 @@ class ParamsPickerViewController: UIViewController {
 
     // MARK: - 静态数据
 
-    // 计算属性而非 static let：static let 只求值一次，App 内切换语言后会残留旧文案
+    // 计算属性而非 static let：支持 App 内即时切换语言
     static var lengths: [LengthOption] { [
         .init(display: NSLocalizedString("短篇", comment: ""), detail: NSLocalizedString("10-15页", comment: ""), value: "short"),
         .init(display: NSLocalizedString("中篇", comment: ""), detail: NSLocalizedString("20-30页", comment: ""), value: "medium"),
@@ -66,12 +67,12 @@ class ParamsPickerViewController: UIViewController {
     // MARK: - 选择结果
 
     struct Selection {
-        var lengthIndex:   Int    = 1   // 默认中篇
-        var languageIndex: Int    = 0   // 默认中文简体
-        var sceneIndex:    Int    = 0   // 默认通用
-        var audienceIndex: Int    = 0   // 默认大众
-        var customScene:   String = ""
-        var customAudience:String = ""
+        var lengthIndex:    Int    = 1   // 默认中篇
+        var languageIndex:  Int    = 0   // 默认中文简体
+        var sceneIndex:     Int    = 0   // 默认通用
+        var audienceIndex:  Int    = 0   // 默认大众
+        var customScene:    String = ""
+        var customAudience: String = ""
 
         var length:   LengthOption   { ParamsPickerViewController.lengths[lengthIndex] }
         var language: LanguageOption { ParamsPickerViewController.languages[languageIndex] }
@@ -89,33 +90,38 @@ class ParamsPickerViewController: UIViewController {
 
     var onConfirm: ((Selection) -> Void)?
     private var selection: Selection
+    private var didDeliverResult = false
 
     // MARK: - 子视图
 
     private var sectionCollections: [UICollectionView] = []
-    // tag → 自定义输入框（仅 tag 2/3 有）
     private var customTextFields: [Int: UITextField] = [:]
     private var contentScrollView: UIScrollView!
 
     private struct SectionMeta {
-        let title:         String
-        let options:       [String]
-        let columns:       Int
+        let title:          String
+        let options:        [String]
+        let details:        [String]?
+        let columns:        Int
         let supportsCustom: Bool
     }
 
     private lazy var sections: [SectionMeta] = [
         SectionMeta(title: NSLocalizedString("篇幅长度", comment: ""),
-                    options: Self.lengths.map { "\($0.display)  \($0.detail)" },
+                    options: Self.lengths.map { $0.display },
+                    details: Self.lengths.map { $0.detail },
                     columns: 1, supportsCustom: false),
         SectionMeta(title: NSLocalizedString("语言", comment: ""),
                     options: Self.languages.map { $0.display },
+                    details: nil,
                     columns: 3, supportsCustom: false),
         SectionMeta(title: NSLocalizedString("场景", comment: ""),
                     options: Self.scenes + [NSLocalizedString("自定义", comment: "")],
+                    details: nil,
                     columns: 3, supportsCustom: true),
         SectionMeta(title: NSLocalizedString("受众", comment: ""),
                     options: Self.audiences + [NSLocalizedString("自定义", comment: "")],
+                    details: nil,
                     columns: 3, supportsCustom: true),
     ]
 
@@ -132,7 +138,8 @@ class ParamsPickerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        configureNativeSheetBackground(fallback: .systemGroupedBackground)
+        setupNavigationBar()
         buildContent()
 
         // 恢复自定义选中状态
@@ -143,55 +150,67 @@ class ParamsPickerViewController: UIViewController {
             toggleCustomField(tag: 3, show: true, animated: false)
         }
 
-        // 键盘监听：输入框上移
-        NotificationCenter.default.addObserver(self,
+        // 键盘监听：自定义输入框弹出键盘时自动避让
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(keyboardWillShow(_:)),
-            name: UIResponder.keyboardWillShowNotification, object: nil)
-        NotificationCenter.default.addObserver(self,
+            name: UIResponder.keyboardWillShowNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(keyboardWillHide(_:)),
-            name: UIResponder.keyboardWillHideNotification, object: nil)
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if isBeingDismissed { onConfirm?(selection) }
+        // 支持点击“完成”或下拉手势关闭时统一回传结果
+        if isBeingDismissed || navigationController?.isBeingDismissed == true {
+            deliverResultIfNeeded()
+        }
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private func deliverResultIfNeeded() {
+        guard !didDeliverResult else { return }
+        didDeliverResult = true
+        onConfirm?(selection)
+    }
+
+    // MARK: - 原生导航栏
+
+    private func setupNavigationBar() {
+        navigationItem.title = NSLocalizedString("参数设置", comment: "")
+        navigationItem.rightBarButtonItem = .makeDoneItem(
+            title: NSLocalizedString("完成", comment: ""),
+            target: self,
+            action: #selector(doneTapped)
+        )
+    }
+
     // MARK: - 内容布局
 
     private func buildContent() {
-        let titleLabel = UILabel()
-        titleLabel.text      = NSLocalizedString("参数设置", comment: "")
-        titleLabel.font      = .systemFont(ofSize: 18, weight: .semibold)
-        titleLabel.textColor = .appTextPrimary
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(titleLabel)
-
-        let doneBtn = UIButton(type: .system)
-        doneBtn.setTitle(NSLocalizedString("完成", comment: ""), for: .normal)
-        doneBtn.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
-        doneBtn.tintColor = .appPrimary
-        doneBtn.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
-        doneBtn.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(doneBtn)
-
         let scrollView = UIScrollView()
         scrollView.showsVerticalScrollIndicator = false
         scrollView.keyboardDismissMode = .onDrag
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
         contentScrollView = scrollView
+
         let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tap.cancelsTouchesInView = false
         scrollView.addGestureRecognizer(tap)
 
         let contentStack = UIStackView()
         contentStack.axis    = .vertical
-        contentStack.spacing = 24
+        contentStack.spacing = 22
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(contentStack)
 
@@ -200,19 +219,13 @@ class ParamsPickerViewController: UIViewController {
         }
 
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
-            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-
-            doneBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            doneBtn.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-
-            scrollView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 4),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -8),
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 20),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -20),
             contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -40),
@@ -225,16 +238,18 @@ class ParamsPickerViewController: UIViewController {
 
         let header = UILabel()
         header.text      = meta.title
-        header.font      = .systemFont(ofSize: 13, weight: .medium)
+        header.font      = .systemFont(ofSize: 13, weight: .semibold)
         header.textColor = .appTextSecondary
         header.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(header)
 
-        let layout = makeSectionLayout(columns: meta.columns)
+        let itemHeight: CGFloat = meta.columns == 1 ? 48 : 42
+        let layout = makeSectionLayout(columns: meta.columns, itemHeight: itemHeight)
         let cv     = UICollectionView(frame: .zero, collectionViewLayout: layout)
         cv.backgroundColor = .clear
         cv.isScrollEnabled = false
         cv.register(InlineChipCell.self, forCellWithReuseIdentifier: InlineChipCell.reuseID)
+        cv.register(LengthOptionCell.self, forCellWithReuseIdentifier: LengthOptionCell.reuseID)
         cv.dataSource = self
         cv.delegate   = self
         cv.tag        = tag
@@ -243,12 +258,10 @@ class ParamsPickerViewController: UIViewController {
         sectionCollections.append(cv)
 
         let rows    = Int(ceil(Double(meta.options.count) / Double(meta.columns)))
-        let chipH:  CGFloat = 40
         let rowGap: CGFloat = 8
-        let cvH = CGFloat(rows) * chipH + CGFloat(max(rows - 1, 0)) * rowGap
+        let cvH = CGFloat(rows) * itemHeight + CGFloat(max(rows - 1, 0)) * rowGap
 
         if meta.supportsCustom {
-            // 自定义输入框：初始高度 0，选中"自定义"后展开
             let tf = buildCustomTextField(placeholder: NSLocalizedString("请输入自定义内容...", comment: ""), tag: tag)
             tf.isHidden = true
             container.addSubview(tf)
@@ -256,14 +269,14 @@ class ParamsPickerViewController: UIViewController {
 
             NSLayoutConstraint.activate([
                 header.topAnchor.constraint(equalTo: container.topAnchor),
-                header.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 2),
 
                 cv.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
                 cv.leadingAnchor.constraint(equalTo: container.leadingAnchor),
                 cv.trailingAnchor.constraint(equalTo: container.trailingAnchor),
                 cv.heightAnchor.constraint(equalToConstant: cvH),
 
-                tf.topAnchor.constraint(equalTo: cv.bottomAnchor, constant: 8),
+                tf.topAnchor.constraint(equalTo: cv.bottomAnchor, constant: 10),
                 tf.leadingAnchor.constraint(equalTo: container.leadingAnchor),
                 tf.trailingAnchor.constraint(equalTo: container.trailingAnchor),
                 tf.heightAnchor.constraint(equalToConstant: 44),
@@ -272,7 +285,7 @@ class ParamsPickerViewController: UIViewController {
         } else {
             NSLayoutConstraint.activate([
                 header.topAnchor.constraint(equalTo: container.topAnchor),
-                header.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 2),
 
                 cv.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
                 cv.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -287,34 +300,36 @@ class ParamsPickerViewController: UIViewController {
 
     private func buildCustomTextField(placeholder: String, tag: Int) -> UITextField {
         let tf = UITextField()
-        tf.placeholder            = placeholder
-        tf.font                   = .systemFont(ofSize: 14)
-        tf.textColor              = .appTextPrimary
-        tf.backgroundColor        = .appBackgroundTertiary
-        tf.layer.cornerRadius     = 10
-        tf.layer.borderWidth      = 1
-        tf.layer.borderColor      = UIColor.appSeparator.cgColor
-        tf.leftView               = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
-        tf.leftViewMode           = .always
-        tf.rightView              = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
-        tf.rightViewMode          = .always
-        tf.returnKeyType          = .done
-        tf.tag                    = tag
+        tf.placeholder        = placeholder
+        tf.font               = .systemFont(ofSize: 14)
+        tf.textColor          = .appTextPrimary
+        tf.backgroundColor    = .secondarySystemGroupedBackground
+        tf.layer.cornerRadius = 12
+        tf.layer.borderWidth  = 1
+        tf.layer.borderColor  = UIColor.appCardBorder.cgColor
+        tf.leftView           = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
+        tf.leftViewMode       = .always
+        tf.rightView          = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
+        tf.rightViewMode      = .always
+        tf.returnKeyType      = .done
+        tf.tag                = tag
         tf.translatesAutoresizingMaskIntoConstraints = false
         tf.addTarget(self, action: #selector(customTextChanged(_:)), for: .editingChanged)
-        tf.delegate               = self
+        tf.delegate           = self
         return tf
     }
 
-    private func makeSectionLayout(columns: Int) -> UICollectionViewLayout {
+    private func makeSectionLayout(columns: Int, itemHeight: CGFloat) -> UICollectionViewLayout {
         let fraction  = 1.0 / CGFloat(columns)
         let itemSize  = NSCollectionLayoutSize(widthDimension: .fractionalWidth(fraction),
-                                               heightDimension: .absolute(40))
+                                               heightDimension: .absolute(itemHeight))
         let item      = NSCollectionLayoutItem(layoutSize: itemSize)
-        item.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+        if columns > 1 {
+            item.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+        }
 
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0),
-                                               heightDimension: .absolute(40))
+                                               heightDimension: .absolute(itemHeight))
         let group     = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item])
 
         let section   = NSCollectionLayoutSection(group: group)
@@ -355,21 +370,18 @@ class ParamsPickerViewController: UIViewController {
               let curve    = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt
         else { return }
 
-        // 键盘高度（相对于 scrollView 所在的 window 坐标系）
-        let kbFrame = kbValue.cgRectValue
-        let kbHeight = kbFrame.height
-
-        // 增大 scrollView 底部 inset，使内容可滚动到键盘上方
+        let kbHeight = kbValue.cgRectValue.height
         contentScrollView.contentInset.bottom = kbHeight
-        contentScrollView.scrollIndicatorInsets.bottom = kbHeight
+        contentScrollView.verticalScrollIndicatorInsets.bottom = kbHeight
 
-        // 找到当前第一响应者（自定义输入框），滚动使其可见
         let activeTF = customTextFields.values.first { $0.isFirstResponder }
         if let tf = activeTF {
             let tfFrame = contentScrollView.convert(tf.frame, from: tf.superview)
-            let visibleRect = CGRect(x: 0, y: 0,
-                                     width: contentScrollView.bounds.width,
-                                     height: contentScrollView.bounds.height - kbHeight)
+            let visibleRect = CGRect(
+                x: 0, y: 0,
+                width: contentScrollView.bounds.width,
+                height: contentScrollView.bounds.height - kbHeight
+            )
             if !visibleRect.contains(tfFrame) {
                 UIView.animate(withDuration: duration, delay: 0,
                                options: UIView.AnimationOptions(rawValue: curve << 16)) {
@@ -388,14 +400,16 @@ class ParamsPickerViewController: UIViewController {
         UIView.animate(withDuration: duration, delay: 0,
                        options: UIView.AnimationOptions(rawValue: curve << 16)) {
             self.contentScrollView.contentInset.bottom = 0
-            self.contentScrollView.scrollIndicatorInsets.bottom = 0
+            self.contentScrollView.verticalScrollIndicatorInsets.bottom = 0
         }
     }
 
     // MARK: - Actions
 
     @objc private func doneTapped() {
+        Haptics.lightImpact()
         view.endEditing(true)
+        deliverResultIfNeeded()
         dismiss(animated: true)
     }
 
@@ -429,23 +443,31 @@ extension ParamsPickerViewController: UICollectionViewDataSource, UICollectionVi
 
     func collectionView(_ collectionView: UICollectionView,
                         cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let meta     = sections[collectionView.tag]
+        let selected = indexPath.item == selectedIndex(for: collectionView.tag)
+
+        // 篇幅长度：使用清晰的单行选项卡片（主标题 + 页数 + 选中对勾）
+        if collectionView.tag == 0, let details = meta.details {
+            let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: LengthOptionCell.reuseID, for: indexPath) as! LengthOptionCell
+            cell.configure(title: meta.options[indexPath.item],
+                           detail: details[indexPath.item],
+                           selected: selected)
+            return cell
+        }
+
         let cell = collectionView.dequeueReusableCell(
             withReuseIdentifier: InlineChipCell.reuseID, for: indexPath) as! InlineChipCell
-        let meta     = sections[collectionView.tag]
-        let option   = meta.options[indexPath.item]
-        let selected = indexPath.item == selectedIndex(for: collectionView.tag)
-        // "自定义"使用虚线边框样式区分
-        let isCustomChip = meta.supportsCustom && indexPath.item == meta.options.count - 1
-        cell.configure(title: option, selected: selected, isCustomChip: isCustomChip)
+        cell.configure(title: meta.options[indexPath.item], selected: selected)
         return cell
     }
 
     func collectionView(_ collectionView: UICollectionView,
                         didSelectItemAt indexPath: IndexPath) {
+        Haptics.selection()
         let meta     = sections[collectionView.tag]
         let isCustom = meta.supportsCustom && indexPath.item == meta.options.count - 1
 
-        // 选中非自定义 chip 时收起键盘
         if !isCustom { view.endEditing(true) }
 
         switch collectionView.tag {
@@ -472,9 +494,84 @@ extension ParamsPickerViewController: UITextFieldDelegate {
     }
 }
 
-// MARK: - InlineChipCell
+// MARK: - LengthOptionCell（篇幅长度单行高对比度卡片）
 
-private class InlineChipCell: UICollectionViewCell {
+private final class LengthOptionCell: UICollectionViewCell {
+
+    static let reuseID = "LengthOptionCell"
+
+    private let titleLabel  = UILabel()
+    private let detailLabel = UILabel()
+    private let checkIcon   = UIImageView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setup()
+    }
+
+    private func setup() {
+        contentView.layer.cornerRadius = 14
+        contentView.clipsToBounds      = true
+
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        detailLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        detailLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let cfg = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        checkIcon.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: cfg)
+        checkIcon.contentMode = .scaleAspectFit
+        checkIcon.translatesAutoresizingMaskIntoConstraints = false
+
+        contentView.addSubview(titleLabel)
+        contentView.addSubview(detailLabel)
+        contentView.addSubview(checkIcon)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            titleLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+
+            detailLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 10),
+            detailLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+
+            checkIcon.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+            checkIcon.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            checkIcon.widthAnchor.constraint(equalToConstant: 20),
+            checkIcon.heightAnchor.constraint(equalToConstant: 20),
+        ])
+    }
+
+    func configure(title: String, detail: String, selected: Bool) {
+        titleLabel.text  = title
+        detailLabel.text = detail
+
+        // 高对比度选中态：品牌蓝实心底 + 纯白文字，在 Liquid Glass 弹窗上依然清晰锐利
+        contentView.backgroundColor = selected ? .appPrimary : .secondarySystemGroupedBackground
+        titleLabel.textColor        = selected ? .white : .appTextPrimary
+        detailLabel.textColor       = selected ? UIColor.white.withAlphaComponent(0.85) : .appTextSecondary
+        checkIcon.tintColor         = .white
+        checkIcon.isHidden          = !selected
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.12) {
+                self.contentView.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
+            }
+        }
+    }
+}
+
+// MARK: - InlineChipCell（多列高对比度选项芯片）
+
+private final class InlineChipCell: UICollectionViewCell {
 
     static let reuseID = "InlineChipCell"
 
@@ -491,7 +588,7 @@ private class InlineChipCell: UICollectionViewCell {
     }
 
     private func setup() {
-        contentView.layer.cornerRadius = 10
+        contentView.layer.cornerRadius = 12
         contentView.clipsToBounds      = true
 
         label.font          = .systemFont(ofSize: 13, weight: .medium)
@@ -502,16 +599,24 @@ private class InlineChipCell: UICollectionViewCell {
         NSLayoutConstraint.activate([
             label.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            label.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 4),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -4),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -6),
         ])
     }
 
-    func configure(title: String, selected: Bool, isCustomChip: Bool = false) {
+    func configure(title: String, selected: Bool) {
         label.text = title
-        // 选中：主色低透明度背景 + 主色文字；未选中：三级背景 + 一级文字
-        contentView.backgroundColor = selected ? .appPrimarySubtle : .appBackgroundTertiary
-        label.textColor             = selected ? .appPrimary : .appTextPrimary
-        contentView.layer.borderWidth = 0
+        contentView.backgroundColor = selected ? .appPrimary : .secondarySystemGroupedBackground
+        label.textColor             = selected ? .white : .appTextPrimary
+        label.font                  = .systemFont(ofSize: 13, weight: selected ? .semibold : .medium)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.12) {
+                self.contentView.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+            }
+        }
     }
 }

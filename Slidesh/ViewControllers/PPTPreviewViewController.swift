@@ -88,13 +88,9 @@ class PPTPreviewViewController: UIViewController {
     private func setupNavBar() {
         title = pptInfo.subject ?? NSLocalizedString("PPT 预览", comment: "")
 
-        // push 进来时系统 back button 自动显示；modal present 才显示 xmark
+        // push 进来时系统 back button 自动显示；modal present 才显示原生液态玻璃关闭按钮
         if navigationController?.viewControllers.first == self {
-            let closeBtn = UIBarButtonItem(
-                image: UIImage(systemName: "xmark"),
-                style: .plain, target: self, action: #selector(closeTapped))
-            closeBtn.tintColor = .appTextPrimary
-            navigationItem.leftBarButtonItem = closeBtn
+            navigationItem.leftBarButtonItem = .makeCloseItem(target: self, action: #selector(closeTapped))
         }
 
     }
@@ -373,7 +369,7 @@ class PPTPreviewViewController: UIViewController {
         selector.onTemplateSelected = { [weak self] templateId in
             self?.applyTemplate(templateId)
         }
-        let nav = UINavigationController(rootViewController: selector)
+        let nav = CustomNavigationController(rootViewController: selector)
         nav.modalPresentationStyle = .pageSheet
         present(nav, animated: true)
     }

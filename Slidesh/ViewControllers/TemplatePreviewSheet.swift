@@ -2,7 +2,7 @@
 //  TemplatePreviewSheet.swift
 //  Slidesh
 //
-//  模板预览底部弹窗：封面图（16:9）+ 名称 + 标签 + "使用此模板"按钮
+//  模板预览底部弹窗：封面图（16:9）+ 名称 + 标签 + 原生 Liquid Glass「使用此模板」按钮
 //
 
 import UIKit
@@ -12,7 +12,6 @@ class TemplatePreviewSheet: UIViewController {
 
     // MARK: - 回调
 
-    /// 用户点击"使用此模板"时触发
     var onUse: (() -> Void)?
 
     // MARK: - 数据
@@ -21,9 +20,8 @@ class TemplatePreviewSheet: UIViewController {
 
     // MARK: - 子视图
 
+    private let coverContainer = UIView()
     private let coverImageView = UIImageView()
-    private weak var useButton: UIButton?
-    private var gradientLayer: CAGradientLayer?
 
     // MARK: - Init
 
@@ -38,42 +36,51 @@ class TemplatePreviewSheet: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        configureNativeSheetBackground(fallback: .systemBackground)
+        setupNavigationBar()
         setupViews()
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        // 按钮 bounds 确定后更新渐变 frame
-        if let btn = useButton {
-            gradientLayer?.frame = btn.bounds
-        }
+    private func setupNavigationBar() {
+        navigationItem.title = NSLocalizedString("模板预览", comment: "")
+        navigationItem.rightBarButtonItem = .makeCloseItem(target: self, action: #selector(closeTapped))
+    }
+
+    @objc private func closeTapped() {
+        dismiss(animated: true)
     }
 
     // MARK: - 视图搭建
 
     private func setupViews() {
-        // 封面图（16:9 比例）
-        coverImageView.contentMode = .scaleAspectFill
-        coverImageView.clipsToBounds = true
-        coverImageView.layer.cornerRadius = 12
-        coverImageView.backgroundColor = .appChipUnselectedBackground
+        // 封面阴影容器
+        coverContainer.layer.shadowColor   = UIColor.black.cgColor
+        coverContainer.layer.shadowOpacity = 0.12
+        coverContainer.layer.shadowRadius  = 12
+        coverContainer.layer.shadowOffset  = CGSize(width: 0, height: 6)
+        coverContainer.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(coverContainer)
+
+        coverImageView.contentMode        = .scaleAspectFill
+        coverImageView.clipsToBounds      = true
+        coverImageView.layer.cornerRadius = 16
+        coverImageView.backgroundColor    = .appChipUnselectedBackground
         coverImageView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(coverImageView)
+        coverContainer.addSubview(coverImageView)
 
         // 模板标题
         let titleLabel = UILabel()
-        titleLabel.text = template.subject
-        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        titleLabel.textColor = .appTextPrimary
+        titleLabel.text          = template.subject
+        titleLabel.font          = .systemFont(ofSize: 18, weight: .bold)
+        titleLabel.textColor     = .appTextPrimary
         titleLabel.numberOfLines = 2
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
 
         // 标签行（页数 / 场景 / 风格）
         let tagsStack = UIStackView()
-        tagsStack.axis = .horizontal
-        tagsStack.spacing = 8
+        tagsStack.axis      = .horizontal
+        tagsStack.spacing   = 8
         tagsStack.alignment = .center
         tagsStack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tagsStack)
@@ -85,81 +92,66 @@ class TemplatePreviewSheet: UIViewController {
         ].filter { !$0.isEmpty }
 
         for text in tagTexts {
-            tagsStack.addArrangedSubview(makePill(text))
+            tagsStack.addArrangedSubview(TagPillView(title: text))
         }
-        // 弹簧让标签靠左
         let spacer = UIView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         tagsStack.addArrangedSubview(spacer)
 
-        // "使用此模板"渐变按钮
-        let btn = UIButton(type: .system)
-        btn.setTitle(NSLocalizedString("使用此模板", comment: ""), for: .normal)
-        btn.setTitleColor(.white, for: .normal)
-        btn.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
-        btn.layer.cornerRadius = 22
-        btn.clipsToBounds = true
+        // 原生 Liquid Glass 强调按钮
+        var btnConfig = UIButton.Configuration.appProminentGlass(tint: .appPrimary, cornerStyle: .capsule)
+        var titleAttr = AttributedString(NSLocalizedString("使用此模板", comment: ""))
+        titleAttr.font = .systemFont(ofSize: 16, weight: .semibold)
+        btnConfig.attributedTitle = titleAttr
+        btnConfig.image = UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+        btnConfig.imagePadding = 8
+
+        let btn = UIButton(configuration: btnConfig)
         btn.translatesAutoresizingMaskIntoConstraints = false
         btn.addTarget(self, action: #selector(useTapped), for: .touchUpInside)
-
-        let grad = CAGradientLayer()
-        grad.colors = [
-            UIColor.appGradientStart.cgColor,
-            UIColor.appGradientMid.cgColor,
-            UIColor.appGradientEnd.cgColor,
-        ]
-        grad.locations = [0.0, 0.5, 1.0]
-        grad.startPoint = CGPoint(x: 0, y: 0.5)
-        grad.endPoint   = CGPoint(x: 1, y: 0.5)
-        btn.layer.insertSublayer(grad, at: 0)
-        gradientLayer = grad
-        useButton = btn
         view.addSubview(btn)
 
         NSLayoutConstraint.activate([
-            coverImageView.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
-            coverImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            coverImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            // 16:9 宽高比
-            coverImageView.heightAnchor.constraint(equalTo: coverImageView.widthAnchor, multiplier: 9.0 / 16.0),
+            coverContainer.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            coverContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            coverContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            coverContainer.heightAnchor.constraint(equalTo: coverContainer.widthAnchor, multiplier: 9.0 / 16.0),
 
-            titleLabel.topAnchor.constraint(equalTo: coverImageView.bottomAnchor, constant: 12),
-            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            coverImageView.topAnchor.constraint(equalTo: coverContainer.topAnchor),
+            coverImageView.bottomAnchor.constraint(equalTo: coverContainer.bottomAnchor),
+            coverImageView.leadingAnchor.constraint(equalTo: coverContainer.leadingAnchor),
+            coverImageView.trailingAnchor.constraint(equalTo: coverContainer.trailingAnchor),
 
-            tagsStack.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
-            tagsStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            tagsStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            titleLabel.topAnchor.constraint(equalTo: coverContainer.bottomAnchor, constant: 16),
+            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
 
-            btn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            btn.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            tagsStack.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 10),
+            tagsStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            tagsStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+
+            btn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            btn.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             btn.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
             btn.heightAnchor.constraint(equalToConstant: 54),
         ])
 
-        // 加载封面图
         if let url = template.coverImageURL {
             coverImageView.kf.setImage(with: url, options: [.transition(.fade(0.2)), .cacheOriginalImage])
         }
     }
 
-    // MARK: - 辅助
-
-    private func makePill(_ text: String) -> TagPillView {
-        let pill = TagPillView(title: text)
-        return pill
-    }
-
     // MARK: - Action
 
     @objc private func useTapped() {
+        Haptics.mediumImpact()
         onUse?()
     }
 }
 
-// MARK: - TagPillView（与 CategoryChipButton 未选中态风格一致）
+// MARK: - TagPillView
 
-private class TagPillView: UIView {
+private final class TagPillView: UIView {
 
     private let label = UILabel()
 
@@ -175,33 +167,20 @@ private class TagPillView: UIView {
     }
 
     private func setup() {
-        layer.cornerRadius = 15
-        clipsToBounds = false
-        backgroundColor = .appCardBackground.withAlphaComponent(0.65)
-        layer.borderWidth = 1
+        layer.cornerRadius = 14
+        backgroundColor = .secondarySystemGroupedBackground
 
-        label.font = .systemFont(ofSize: 14, weight: .medium)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
         label.textColor = .appTextSecondary
         label.isUserInteractionEnabled = false
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
 
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
         ])
-
-        updateBorderColor()
-    }
-
-    private func updateBorderColor() {
-        layer.borderColor = UIColor.appCardBorder.resolvedColor(with: traitCollection).cgColor
-    }
-
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        updateBorderColor()
     }
 }

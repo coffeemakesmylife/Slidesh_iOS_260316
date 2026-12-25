@@ -40,13 +40,6 @@ class TemplateSelectorViewController: UIViewController {
     private var styleOptions:    [(name: String, value: String)] = [(NSLocalizedString("全部风格", comment: ""), "")]
     private var colorOptions:    [(name: String, value: String)] = [(NSLocalizedString("全部颜色", comment: ""), "")]
 
-    // MARK: - 导航栏自定义 Tab（下划线样式，嵌入 titleView）
-
-    private let tabCenter    = UIButton(type: .system)
-    private let tabRecent    = UIButton(type: .system)
-    private let tabIndicator = UIView()
-    private var indicatorCenterX: NSLayoutConstraint!
-
     // MARK: - 分类 + 筛选（使用与 TemplatesViewController 统一的 FilterChipButton）
 
     private let categoryView   = CategorySelectorView()
@@ -110,78 +103,24 @@ class TemplateSelectorViewController: UIViewController {
     // MARK: - 导航栏
 
     private func setupNavBar() {
-        // 系统 chevron.left 关闭按钮
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "chevron.left"),
-            style: .plain, target: self, action: #selector(closeTapped))
-        navigationItem.leftBarButtonItem?.tintColor = .appTextPrimary
+        // 原生关闭按钮：iOS 26+ 自动获得圆形 Liquid Glass 底座
+        navigationItem.leftBarButtonItem = .makeCloseItem(target: self, action: #selector(closeTapped))
 
-        // 自定义 titleView：两个 tab 按钮 + 下划线指示器
-        let container = UIView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-
-        [tabCenter, tabRecent].forEach {
-            $0.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview($0)
-        }
-        tabCenter.setTitle(NSLocalizedString("模板中心", comment: ""), for: .normal)
-        tabCenter.setTitleColor(.appPrimary, for: .normal)
-        tabCenter.addTarget(self, action: #selector(tabTapped(_:)), for: .touchUpInside)
-        tabCenter.tag = 0
-
-        tabRecent.setTitle(NSLocalizedString("最近使用", comment: ""), for: .normal)
-        tabRecent.setTitleColor(.appTextSecondary, for: .normal)
-        tabRecent.addTarget(self, action: #selector(tabTapped(_:)), for: .touchUpInside)
-        tabRecent.tag = 1
-
-        tabIndicator.backgroundColor    = .appPrimary
-        tabIndicator.layer.cornerRadius = 1.5
-        tabIndicator.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(tabIndicator)
-
-        indicatorCenterX = tabIndicator.centerXAnchor.constraint(equalTo: tabCenter.centerXAnchor)
-        NSLayoutConstraint.activate([
-            container.widthAnchor.constraint(equalToConstant: 200),
-            container.heightAnchor.constraint(equalToConstant: 36),
-
-            tabCenter.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            tabCenter.topAnchor.constraint(equalTo: container.topAnchor),
-            tabCenter.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            tabCenter.widthAnchor.constraint(equalToConstant: 96),
-
-            tabRecent.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            tabRecent.topAnchor.constraint(equalTo: container.topAnchor),
-            tabRecent.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            tabRecent.widthAnchor.constraint(equalToConstant: 96),
-
-            tabIndicator.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            indicatorCenterX,
-            tabIndicator.widthAnchor.constraint(equalToConstant: 28),
-            tabIndicator.heightAnchor.constraint(equalToConstant: 3),
+        // 使用原生 UISegmentedControl 承载双 Tab，iOS 26+ 自动呈现 Liquid Glass 滑动胶囊
+        let segmented = UISegmentedControl(items: [
+            NSLocalizedString("模板中心", comment: ""),
+            NSLocalizedString("最近使用", comment: "")
         ])
-
-        navigationItem.titleView = container
-
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        navigationController?.navigationBar.standardAppearance   = appearance
-        navigationController?.navigationBar.scrollEdgeAppearance = appearance
+        segmented.selectedSegmentIndex = 0
+        segmented.addTarget(self, action: #selector(segmentChanged(_:)), for: .valueChanged)
+        navigationItem.titleView = segmented
     }
 
     @objc private func closeTapped() { dismiss(animated: true) }
 
-    @objc private func tabTapped(_ sender: UIButton) {
-        let isCenter = sender.tag == 0
-        tabCenter.setTitleColor(isCenter ? .appPrimary : .appTextSecondary, for: .normal)
-        tabRecent.setTitleColor(isCenter ? .appTextSecondary : .appPrimary, for: .normal)
-
-        indicatorCenterX.isActive = false
-        indicatorCenterX = tabIndicator.centerXAnchor.constraint(
-            equalTo: isCenter ? tabCenter.centerXAnchor : tabRecent.centerXAnchor)
-        indicatorCenterX.isActive = true
-        UIView.animate(withDuration: 0.2) { self.navigationItem.titleView?.layoutIfNeeded() }
-
+    @objc private func segmentChanged(_ sender: UISegmentedControl) {
+        Haptics.selection()
+        let isCenter = sender.selectedSegmentIndex == 0
         collectionView.isHidden = !isCenter
         emptyLabel.isHidden     = isCenter
     }
@@ -547,31 +486,37 @@ class TemplateSelectorViewController: UIViewController {
     @objc private func styleBtnTapped() {
         let options = styleOptions.map { $0.name }
         let current = styleOptions.firstIndex { $0.value == selectedStyle } ?? 0
-        let picker  = FilterPickerViewController(title: NSLocalizedString("风格", comment: ""), options: options, selectedIndex: current)
-        picker.onSelect = { [weak self] index in
+        FilterPickerViewController.present(
+            from: self,
+            title: NSLocalizedString("风格", comment: ""),
+            options: options,
+            selectedIndex: current
+        ) { [weak self] index in
             guard let self, index < self.styleOptions.count else { return }
             let sel = self.styleOptions[index]
             self.selectedStyle = sel.value
             self.styleFilterBtn.setFilterTitle(sel.name, active: !sel.value.isEmpty)
             self.loadTemplates(reset: true)
         }
-        present(picker, animated: false)
     }
 
     @objc private func colorBtnTapped() {
         let options  = colorOptions.map { $0.name }
         let current  = colorOptions.firstIndex { $0.value == selectedColor } ?? 0
         let swatches: [UIColor?] = colorOptions.map { TemplatesViewController.uiColor(forValue: $0.value) }
-        let picker   = FilterPickerViewController(title: NSLocalizedString("颜色", comment: ""), options: options,
-                                                  selectedIndex: current, colorSwatches: swatches)
-        picker.onSelect = { [weak self] index in
+        FilterPickerViewController.present(
+            from: self,
+            title: NSLocalizedString("颜色", comment: ""),
+            options: options,
+            selectedIndex: current,
+            colorSwatches: swatches
+        ) { [weak self] index in
             guard let self, index < self.colorOptions.count else { return }
             let sel = self.colorOptions[index]
             self.selectedColor = sel.value
             self.colorFilterBtn.setFilterTitle(sel.name, active: !sel.value.isEmpty)
             self.loadTemplates(reset: true)
         }
-        present(picker, animated: false)
     }
 
     /// 贴合主题：纯客户端排序，将 subject 包含大纲主题词的模板排到前面
@@ -606,7 +551,7 @@ class TemplateSelectorViewController: UIViewController {
                 self.setComposeLoading(false)
                 let premiumVC = PremiumViewController()
                 premiumVC.onPurchased = { [weak self] in self?.composeTapped() }
-                let nav = UINavigationController(rootViewController: premiumVC)
+                let nav = CustomNavigationController(rootViewController: premiumVC)
                 nav.modalPresentationStyle = .fullScreen
                 self.present(nav, animated: true)
                 return

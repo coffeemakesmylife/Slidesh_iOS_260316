@@ -2,7 +2,9 @@
 //  MeshGradientView.swift
 //  Slidesh
 //
-//  用多个径向渐变色块叠加，模拟网格渐变/幻彩晕染效果
+//  支持两种背景样式：
+//    - linear：单向线性渐变（当前默认，取自 UI 设计稿的 160° 三停点渐变）
+//    - mesh：多个径向渐变色块叠加，模拟网格渐变/幻彩晕染效果
 //  通过 traitCollectionDidChange 和 ThemeManager 通知响应深浅色切换
 //
 
@@ -19,11 +21,15 @@ class MeshGradientView: UIView {
         let alpha: CGFloat
     }
 
-    var blobs: [Blob] = [] {
-        didSet { setNeedsDisplay() }
+    /// 背景样式
+    enum Style {
+        /// 径向色块叠加
+        case mesh(base: UIColor, blobs: [Blob])
+        /// 线性渐变；degrees 采用 CSS 习惯：0° 自下而上，顺时针增加
+        case linear(colors: [UIColor], locations: [CGFloat], degrees: CGFloat)
     }
 
-    var baseColor: UIColor = UIColor(red: 0.992, green: 0.992, blue: 0.996, alpha: 1.0) {
+    var style: Style = .mesh(base: .white, blobs: []) {
         didSet { setNeedsDisplay() }
     }
 
@@ -75,19 +81,45 @@ class MeshGradientView: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
 
-        ctx.setFillColor(baseColor.cgColor)
-        ctx.fill(rect)
+        switch style {
+        case let .linear(colors, locations, degrees):
+            drawLinear(ctx: ctx, rect: rect, colors: colors, locations: locations, degrees: degrees)
 
-        let w = rect.width
-        let h = rect.height
-        let maxDim = max(w, h)
+        case let .mesh(base, blobs):
+            ctx.setFillColor(base.resolvedColor(with: traitCollection).cgColor)
+            ctx.fill(rect)
 
-        for blob in blobs {
-            let cx = blob.center.x * w
-            let cy = blob.center.y * h
-            let radius = blob.radiusRatio * maxDim
-            drawBlob(ctx: ctx, cx: cx, cy: cy, radius: radius, color: blob.color, alpha: blob.alpha)
+            let maxDim = max(rect.width, rect.height)
+            for blob in blobs {
+                drawBlob(ctx: ctx,
+                         cx: blob.center.x * rect.width,
+                         cy: blob.center.y * rect.height,
+                         radius: blob.radiusRatio * maxDim,
+                         color: blob.color, alpha: blob.alpha)
+            }
         }
+    }
+
+    /// 按 CSS linear-gradient 语义绘制：degrees 0° 自下而上，顺时针增加
+    private func drawLinear(ctx: CGContext, rect: CGRect,
+                            colors: [UIColor], locations: [CGFloat], degrees: CGFloat) {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let cgColors = colors.map { $0.resolvedColor(with: traitCollection).cgColor } as CFArray
+        guard let gradient = CGGradient(colorsSpace: cs, colors: cgColors, locations: locations) else { return }
+
+        // CSS 角度 → 渐变轴方向向量（y 轴向下为正，故取负 cos）
+        let radians = degrees * .pi / 180
+        let dx = sin(radians)
+        let dy = -cos(radians)
+
+        // 让渐变轴恰好覆盖整个矩形：轴长为矩形在该方向上的投影
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let half = (abs(rect.width * dx) + abs(rect.height * dy)) / 2
+        let start = CGPoint(x: center.x - dx * half, y: center.y - dy * half)
+        let end   = CGPoint(x: center.x + dx * half, y: center.y + dy * half)
+
+        ctx.drawLinearGradient(gradient, start: start, end: end,
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
     private func drawBlob(ctx: CGContext, cx: CGFloat, cy: CGFloat,
@@ -116,15 +148,32 @@ class MeshGradientView: UIView {
 
     // MARK: - 默认配置（深浅色各一套）
 
-    /// 根据当前 traitCollection 应用对应色块配置
+    /// 根据当前 traitCollection 应用对应配置
     func applyDefaultConfig() {
         let isDark = traitCollection.userInterfaceStyle == .dark
-        baseColor = isDark
-            ? UIColor(red: 0.031, green: 0.059, blue: 0.118, alpha: 1.0)   // 深色底 #08101E
-            : UIColor(red: 0.990, green: 0.990, blue: 0.995, alpha: 1.0)   // 浅色底
-
-        blobs = isDark ? Self.darkBlobs : Self.lightBlobs
+        style = .linear(colors:    isDark ? Self.darkLinearColors : Self.lightLinearColors,
+                        locations: Self.linearLocations,
+                        degrees:   Self.linearDegrees)
     }
+
+    // MARK: - 线性渐变配置（取自 UI 设计稿：160° 三停点）
+
+    private static let linearDegrees: CGFloat = 160
+    private static let linearLocations: [CGFloat] = [0.0, 0.42, 1.0]
+
+    /// 浅色：#E7F1EC → #EFEEF4 → #F6ECEF（设计稿原值）
+    private static let lightLinearColors: [UIColor] = [
+        UIColor(red: 0.906, green: 0.945, blue: 0.925, alpha: 1),
+        UIColor(red: 0.937, green: 0.933, blue: 0.957, alpha: 1),
+        UIColor(red: 0.965, green: 0.925, blue: 0.937, alpha: 1),
+    ]
+
+    /// 深色：#0E1A17 → #141420 → #1C1418（深色版设计稿原值）
+    private static let darkLinearColors: [UIColor] = [
+        UIColor(red: 0.055, green: 0.102, blue: 0.090, alpha: 1),
+        UIColor(red: 0.078, green: 0.078, blue: 0.125, alpha: 1),
+        UIColor(red: 0.110, green: 0.078, blue: 0.094, alpha: 1),
+    ]
 
     /// 返回自动适配深浅色的默认实例
     static func makeDefault() -> MeshGradientView {
@@ -133,7 +182,7 @@ class MeshGradientView: UIView {
         return view
     }
 
-    // MARK: - 浅色色块
+    // MARK: - 浅色色块（.mesh 样式备用，当前默认走 .linear）
 
     private static let lightBlobs: [Blob] = [
         .init(color: UIColor(red: 0.75, green: 0.93, blue: 0.91, alpha: 1),

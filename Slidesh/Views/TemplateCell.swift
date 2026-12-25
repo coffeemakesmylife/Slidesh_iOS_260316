@@ -2,7 +2,7 @@
 //  TemplateCell.swift
 //  Slidesh
 //
-//  模板 CollectionView Cell，支持网格/列表两种布局形态
+//  模板 CollectionView Cell：统一 16:10 封面比例、清晰信息层级、选中对勾与按压缩放反馈
 //
 
 import UIKit
@@ -15,31 +15,39 @@ class TemplateCell: UICollectionViewCell {
 
     // MARK: - 子视图
 
+    private let previewContainer = UIView()
     private let previewImageView: UIImageView = {
         let iv = UIImageView()
-        iv.contentMode = .scaleAspectFill
-        iv.clipsToBounds = true
-        iv.layer.cornerRadius = 12
-        // 图片加载前显示的占位背景色
-        iv.backgroundColor = .appChipUnselectedBackground
+        iv.contentMode        = .scaleAspectFill
+        iv.clipsToBounds      = true
+        iv.layer.cornerRadius = 15
+        iv.layer.borderWidth  = 0.5
+        iv.backgroundColor    = .appChipUnselectedBackground
         return iv
     }()
 
-    private let nameLabel   = UILabel()
-    private let descLabel   = UILabel()
-    private let usageLabel  = UILabel()
-    private let infoStack   = UIStackView()
-    // 外层栈：axis 切换实现网格/列表两种布局，替代 dual constraint 方案
-    private let outerStack  = UIStackView()
+    /// 右上角选中对勾徽标（用于模板选择器）
+    private let selectedBadge: UIImageView = {
+        let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        let iv = UIImageView(image: UIImage(systemName: "checkmark.circle.fill", withConfiguration: cfg))
+        iv.tintColor = .appPrimary
+        iv.backgroundColor = .white
+        iv.layer.cornerRadius = 11
+        iv.clipsToBounds = true
+        iv.isHidden = true
+        return iv
+    }()
 
-    // 网格模式：预览图高度 ≈ 自身宽度 × 0.62
-    private lazy var gridHeightConstraint = previewImageView.heightAnchor.constraint(
-        equalTo: previewImageView.widthAnchor, multiplier: 0.62)
-    // 列表模式：120×90pt（cell 110pt，上下各 10pt 边距 = 90pt，与左边距等距）
-    private lazy var listWidthConstraint  = previewImageView.widthAnchor.constraint(equalToConstant: 120)
-    private lazy var listHeightConstraint = previewImageView.heightAnchor.constraint(equalToConstant: 90)
-    // 列表→网格过渡期间使用固定高度，避免宽高比约束在大尺寸下提前生效
-    private var gridTransitionHeightConstraint: NSLayoutConstraint?
+    private let nameLabel = UILabel()
+    private let metaLabel = UILabel()
+    private let infoStack = UIStackView()
+    private let outerStack = UIStackView()
+
+    private lazy var gridHeightConstraint = previewContainer.heightAnchor.constraint(
+        equalTo: previewContainer.widthAnchor, multiplier: 10.0 / 16.0
+    )
+
+    private var isSelectedState = false
 
     // MARK: - Init
 
@@ -56,80 +64,137 @@ class TemplateCell: UICollectionViewCell {
     // MARK: - 视图配置
 
     private func setupViews() {
-        // SkeletonView：从 cell 到叶子视图全链路开启
-        isSkeletonable            = true
-        contentView.isSkeletonable = true
-        outerStack.isSkeletonable  = true
-        infoStack.isSkeletonable   = true
+        isSkeletonable                  = true
+        contentView.isSkeletonable      = true
+        outerStack.isSkeletonable       = true
+        infoStack.isSkeletonable        = true
+        previewContainer.isSkeletonable = true
         previewImageView.isSkeletonable = true
-        nameLabel.isSkeletonable   = true
-        descLabel.isSkeletonable   = true
-        usageLabel.isSkeletonable  = true
+        nameLabel.isSkeletonable        = true
+        metaLabel.isSkeletonable        = true
 
-        contentView.layer.cornerRadius = 16
-        contentView.clipsToBounds = true
-        contentView.backgroundColor = .appCardBackground.withAlphaComponent(0.65)
+        contentView.backgroundColor = .clear
+        contentView.clipsToBounds   = false
+
+        // 柔和卡片投影挂在 previewContainer 上，标题文字不带投影
+        previewContainer.backgroundColor     = .clear
+        previewContainer.layer.shadowColor   = UIColor(red: 0.12, green: 0.15, blue: 0.28, alpha: 1).cgColor
+        previewContainer.layer.shadowOpacity = 0.09
+        previewContainer.layer.shadowRadius  = 8
+        previewContainer.layer.shadowOffset  = CGSize(width: 0, height: 4)
+        previewContainer.translatesAutoresizingMaskIntoConstraints = false
 
         previewImageView.translatesAutoresizingMaskIntoConstraints = false
+        previewContainer.addSubview(previewImageView)
 
-        nameLabel.font = .systemFont(ofSize: 14, weight: .medium)
-        nameLabel.textColor = .appTextPrimary
-        nameLabel.numberOfLines = 2
-        // 低拥抱优先级：让栈视图横向拉伸 nameLabel，骨架屏时宽度不会收缩到 0
+        selectedBadge.translatesAutoresizingMaskIntoConstraints = false
+        previewContainer.addSubview(selectedBadge)
+
+        NSLayoutConstraint.activate([
+            previewImageView.topAnchor.constraint(equalTo: previewContainer.topAnchor),
+            previewImageView.bottomAnchor.constraint(equalTo: previewContainer.bottomAnchor),
+            previewImageView.leadingAnchor.constraint(equalTo: previewContainer.leadingAnchor),
+            previewImageView.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor),
+
+            selectedBadge.topAnchor.constraint(equalTo: previewContainer.topAnchor, constant: 8),
+            selectedBadge.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor, constant: -8),
+            selectedBadge.widthAnchor.constraint(equalToConstant: 22),
+            selectedBadge.heightAnchor.constraint(equalToConstant: 22),
+        ])
+
+        nameLabel.font          = .systemFont(ofSize: 13.5, weight: .semibold)
+        nameLabel.textColor     = .appTextPrimary
+        nameLabel.numberOfLines = 1
+        nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        nameLabel.setContentHuggingPriority(.required, for: .vertical)
 
-        descLabel.font = .systemFont(ofSize: 12)
-        descLabel.textColor = .appTextSecondary
-        descLabel.numberOfLines = 2
+        metaLabel.font          = .systemFont(ofSize: 11.5, weight: .regular)
+        metaLabel.textColor     = .appTextTertiary
+        metaLabel.numberOfLines = 1
+        metaLabel.setContentHuggingPriority(.required, for: .vertical)
 
-        usageLabel.font = .systemFont(ofSize: 11)
-        usageLabel.textColor = .appTextTertiary
-
-        infoStack.axis = .vertical
-        infoStack.spacing = 4
-        infoStack.alignment = .leading
+        infoStack.axis      = .vertical
+        infoStack.spacing   = 2
+        infoStack.alignment = .fill
+        infoStack.setContentHuggingPriority(.required, for: .vertical)
         infoStack.addArrangedSubview(nameLabel)
-        infoStack.addArrangedSubview(descLabel)
-        infoStack.addArrangedSubview(usageLabel)
+        infoStack.addArrangedSubview(metaLabel)
 
-        outerStack.axis = .vertical
-        outerStack.spacing = 8
+        outerStack.axis      = .vertical
+        outerStack.spacing   = 8
         outerStack.alignment = .fill
-        outerStack.addArrangedSubview(previewImageView)
+        outerStack.addArrangedSubview(previewContainer)
         outerStack.addArrangedSubview(infoStack)
         outerStack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(outerStack)
 
-        // bottom 约束降为 high 优先级，配合 .estimated 高度让网格 cell 自适应内容高度
-        let bottomConstraint = outerStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10)
-        bottomConstraint.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            outerStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
-            outerStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
-            outerStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
-            bottomConstraint,
+            outerStack.topAnchor.constraint(equalTo: contentView.topAnchor),
+            outerStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            outerStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            outerStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
 
-        // 默认网格模式
         gridHeightConstraint.isActive = true
+        updateDynamicColors()
     }
 
     // MARK: - 公开接口
 
-    /// 控制选中边框高亮，供 TemplateSelectorViewController 在 didSelectItem 时调用
     func setSelectedState(_ selected: Bool) {
-        contentView.layer.borderColor = selected
-            ? UIColor.appPrimary.cgColor
-            : UIColor.clear.cgColor
-        contentView.layer.borderWidth = selected ? 2 : 0
+        isSelectedState = selected
+        selectedBadge.isHidden = !selected
+        updateDynamicColors()
+    }
+
+    private func updateDynamicColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        previewContainer.layer.shadowOpacity = isDark ? 0.28 : 0.09
+        previewImageView.layer.borderWidth = isSelectedState ? 2.5 : 0.5
+        previewImageView.layer.borderColor = isSelectedState
+            ? UIColor.appPrimary.resolvedColor(with: traitCollection).cgColor
+            : UIColor.appTextPrimary.resolvedColor(with: traitCollection)
+                .withAlphaComponent(0.08).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        updateDynamicColors()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        previewContainer.layer.shadowPath = UIBezierPath(
+            roundedRect: previewContainer.bounds,
+            cornerRadius: previewImageView.layer.cornerRadius
+        ).cgPath
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.contentView.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.965, y: 0.965) : .identity
+            }
+        }
     }
 
     func configure(with model: PPTTemplate, mode: LayoutMode) {
         nameLabel.text = model.subject
-        descLabel.text = "\(model.num) " + NSLocalizedString("页", comment: "")
-        usageLabel.text = model.category.isEmpty ? nil : model.category
 
-        // Kingfisher 加载封面图：先显示骨架闪烁，加载完成后隐藏
+        var parts: [String] = []
+        if model.num > 0 {
+            parts.append(String(format: NSLocalizedString("%d 页", comment: ""), model.num))
+        }
+        if !model.style.isEmpty {
+            parts.append(model.style)
+        } else if !model.category.isEmpty {
+            parts.append(model.category)
+        }
+        metaLabel.text = parts.joined(separator: " · ")
+        metaLabel.isHidden = parts.isEmpty
+
         previewImageView.kf.cancelDownloadTask()
         previewImageView.image = nil
         if let url = model.coverImageURL {
@@ -142,7 +207,6 @@ class TemplateCell: UICollectionViewCell {
             }
         }
 
-        // 每次都强制应用模式，避免 reuse 后状态残留
         applyMode(mode)
     }
 
@@ -155,51 +219,10 @@ class TemplateCell: UICollectionViewCell {
         setSelectedState(false)
     }
 
-    // MARK: - 模式切换
-
-    // 供 VC 在布局切换时直接更新可见 cell（animated layout transition 期间 reloadData 不可靠）
     func applyMode(_ mode: LayoutMode) {
-        if mode == .grid {
-            listWidthConstraint.isActive  = false
-            listHeightConstraint.isActive = false
-            outerStack.axis      = .vertical
-            outerStack.spacing   = 8
-            outerStack.alignment = .fill
-            gridHeightConstraint.isActive = true
-        } else {
-            gridHeightConstraint.isActive = false
-            outerStack.axis      = .horizontal
-            outerStack.spacing   = 12
-            // .center 垂直居中：图片 90pt 高恰好填满 outerStack（cell 110 - 上下各 10 = 90）
-            // 左/上/下边距均为 10pt
-            outerStack.alignment = .center
-            listWidthConstraint.isActive  = true
-            listHeightConstraint.isActive = true
-        }
-        descLabel.isHidden  = (mode == .grid)
-        usageLabel.isHidden = (mode == .grid)
-    }
-
-    /// 列表→网格过渡：用固定高度代替宽高比约束，避免动画起点过高
-    func prepareForGridTransition(expectedImageHeight: CGFloat) {
-        listWidthConstraint.isActive  = false
-        listHeightConstraint.isActive = false
-        gridHeightConstraint.isActive = false
         outerStack.axis      = .vertical
         outerStack.spacing   = 8
         outerStack.alignment = .fill
-        gridTransitionHeightConstraint?.isActive = false
-        gridTransitionHeightConstraint = previewImageView.heightAnchor.constraint(
-            equalToConstant: expectedImageHeight)
-        gridTransitionHeightConstraint?.isActive = true
-        descLabel.isHidden  = true
-        usageLabel.isHidden = true
-    }
-
-    /// 过渡动画结束后换回比例约束
-    func activateProportionalGridConstraint() {
-        gridTransitionHeightConstraint?.isActive = false
-        gridTransitionHeightConstraint = nil
         gridHeightConstraint.isActive = true
     }
 }

@@ -2,8 +2,7 @@
 //  FilterPickerViewController.swift
 //  Slidesh
 //
-//  自定义底部弹出筛选面板，参考截图风格
-//  选中用品牌渐变，未选中用 appChip 颜色系统色
+//  原生 UISheetPresentationController 筛选弹窗（支持风格文字网格 & 颜色色块网格）
 //
 
 import UIKit
@@ -12,7 +11,6 @@ class FilterPickerViewController: UIViewController {
 
     // MARK: - 公开接口
 
-    /// 选中某项后回调（index 为 allCases 下标）
     var onSelect: ((Int) -> Void)?
 
     // MARK: - 私有属性
@@ -20,14 +18,47 @@ class FilterPickerViewController: UIViewController {
     private let pickerTitle: String
     private let options: [String]
     private var selectedIndex: Int
-    /// 非 nil 时启用色块模式；每个元素对应 options 中同位置的颜色，nil 表示"全部"用品牌渐变
     private let colorSwatches: [UIColor?]?
 
-    private let dimView   = UIView()
-    private let panelView = UIView()
-    private let titleLabel = UILabel()
     private var collectionView: UICollectionView!
-    private var panelBottomConstraint: NSLayoutConstraint!
+
+    // MARK: - 便捷原生弹出入口
+
+    static func present(
+        from presentingVC: UIViewController,
+        title: String,
+        options: [String],
+        selectedIndex: Int,
+        colorSwatches: [UIColor?]? = nil,
+        onSelect: @escaping (Int) -> Void
+    ) {
+        let picker = FilterPickerViewController(
+            title: title,
+            options: options,
+            selectedIndex: selectedIndex,
+            colorSwatches: colorSwatches
+        )
+        picker.onSelect = onSelect
+
+        let contentH = picker.estimatedSheetHeight()
+        let detents: [UISheetPresentationController.Detent]
+        if #available(iOS 16.0, *) {
+            let custom = UISheetPresentationController.Detent.custom { ctx in
+                min(contentH, ctx.maximumDetentValue * 0.78)
+            }
+            detents = [custom]
+        } else {
+            detents = [.medium()]
+        }
+
+        presentingVC.presentNativeSheet(
+            picker,
+            detents: detents,
+            prefersGrabber: true,
+            prefersScrollingExpands: false,
+            wrapInNavigation: true
+        )
+    }
 
     // MARK: - Init
 
@@ -37,98 +68,46 @@ class FilterPickerViewController: UIViewController {
         self.selectedIndex = selectedIndex
         self.colorSwatches = colorSwatches
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .overFullScreen
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 根据选项行数精确估算半屏弹窗高度
+    func estimatedSheetHeight() -> CGFloat {
+        let isSwatchMode = colorSwatches != nil
+        let columns: Int    = isSwatchMode ? 5 : 4
+        let chipH: CGFloat  = isSwatchMode ? 68 : 42
+        let rowGap: CGFloat = 10
+        let rows = max(1, Int(ceil(Double(options.count) / Double(columns))))
+        let gridH = CGFloat(rows) * chipH + CGFloat(max(rows - 1, 0)) * rowGap
+        // 导航栏高度（~56）+ 上下内边距（~44）+ 网格高度
+        return gridH + 112
+    }
 
     // MARK: - 生命周期
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
-        setupDim()
-        setupPanel()
+        configureNativeSheetBackground(fallback: .systemGroupedBackground)
+        setupNavigationBar()
+        setupCollectionView()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        // 面板从屏幕外滑入
-        panelBottomConstraint.constant = 0
-        UIView.animate(withDuration: 0.38, delay: 0,
-                       usingSpringWithDamping: 0.82, initialSpringVelocity: 0.6,
-                       options: .curveEaseOut) {
-            self.view.layoutIfNeeded()
-        }
+    private func setupNavigationBar() {
+        navigationItem.title = pickerTitle
+        navigationItem.rightBarButtonItem = .makeCloseItem(target: self, action: #selector(closeTapped))
     }
 
-    // MARK: - UI 搭建
-
-    private func setupDim() {
-        dimView.backgroundColor = .appOverlay
-        dimView.alpha = 0
-        dimView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(dimView)
-        NSLayoutConstraint.activate([
-            dimView.topAnchor.constraint(equalTo: view.topAnchor),
-            dimView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            dimView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            dimView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
-        dimView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dismissPicker)))
-        UIView.animate(withDuration: 0.22) { self.dimView.alpha = 1 }
+    @objc private func closeTapped() {
+        dismiss(animated: true)
     }
 
-    private func setupPanel() {
-        panelView.backgroundColor = .appBackgroundSecondary
-        panelView.layer.cornerRadius = 26
-        panelView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        panelView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(panelView)
-
-        // 初始位置在屏幕下方
-        panelBottomConstraint = panelView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: 500)
-        NSLayoutConstraint.activate([
-            panelView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            panelView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            panelBottomConstraint,
-        ])
-
-        // 拖拽手势关闭
-        panelView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
-
-        setupPanelContent()
-    }
-
-    private func setupPanelContent() {
-        // 顶部拖拽指示条
-        let indicator = UIView()
-        indicator.backgroundColor = .appTextTertiary.withAlphaComponent(0.4)
-        indicator.layer.cornerRadius = 2.5
-        indicator.translatesAutoresizingMaskIntoConstraints = false
-        panelView.addSubview(indicator)
-        NSLayoutConstraint.activate([
-            indicator.topAnchor.constraint(equalTo: panelView.topAnchor, constant: 10),
-            indicator.centerXAnchor.constraint(equalTo: panelView.centerXAnchor),
-            indicator.widthAnchor.constraint(equalToConstant: 36),
-            indicator.heightAnchor.constraint(equalToConstant: 5),
-        ])
-
-        // 标题
-        titleLabel.text = pickerTitle
-        titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
-        titleLabel.textColor = .appTextPrimary
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        panelView.addSubview(titleLabel)
-        NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: indicator.bottomAnchor, constant: 16),
-            titleLabel.leadingAnchor.constraint(equalTo: panelView.leadingAnchor, constant: 20),
-        ])
-
-        // 选项集合视图：色块模式用 5 列 64pt，文字模式用 4 列 40pt
+    private func setupCollectionView() {
         let isSwatchMode = colorSwatches != nil
-        collectionView = UICollectionView(frame: .zero,
-                                          collectionViewLayout: isSwatchMode ? makeSwatchLayout() : makeChipLayout())
+        collectionView = UICollectionView(
+            frame: .zero,
+            collectionViewLayout: isSwatchMode ? makeSwatchLayout() : makeChipLayout()
+        )
         collectionView.backgroundColor = .clear
         if isSwatchMode {
             collectionView.register(ColorSwatchCell.self, forCellWithReuseIdentifier: ColorSwatchCell.reuseID)
@@ -137,89 +116,49 @@ class FilterPickerViewController: UIViewController {
         }
         collectionView.dataSource = self
         collectionView.delegate   = self
-        collectionView.isScrollEnabled = false
         collectionView.translatesAutoresizingMaskIntoConstraints = false
-        panelView.addSubview(collectionView)
-
-        // 色块模式：5 列，行高 64pt；文字模式：4 列，行高 40pt
-        let columns: Int    = isSwatchMode ? 5 : 4
-        let chipH: CGFloat  = isSwatchMode ? 64 : 40
-        let rowGap: CGFloat = 10
-        let rows    = Int(ceil(Double(options.count) / Double(columns)))
-        let collH   = CGFloat(rows) * chipH + CGFloat(max(rows - 1, 0)) * rowGap
+        view.addSubview(collectionView)
 
         NSLayoutConstraint.activate([
-            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
-            collectionView.leadingAnchor.constraint(equalTo: panelView.leadingAnchor, constant: 16),
-            collectionView.trailingAnchor.constraint(equalTo: panelView.trailingAnchor, constant: -16),
-            collectionView.heightAnchor.constraint(equalToConstant: collH),
-            collectionView.bottomAnchor.constraint(equalTo: panelView.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            collectionView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
     }
 
     private func makeSwatchLayout() -> UICollectionViewLayout {
         let itemSize  = NSCollectionLayoutSize(widthDimension: .fractionalWidth(0.2),
-                                               heightDimension: .absolute(64))
+                                               heightDimension: .absolute(68))
         let item      = NSCollectionLayoutItem(layoutSize: itemSize)
         item.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
 
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0),
-                                               heightDimension: .absolute(64))
+                                               heightDimension: .absolute(68))
         let group     = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item])
 
         let section   = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = 10
+        section.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 20, trailing: 0)
 
         return UICollectionViewCompositionalLayout(section: section)
     }
 
     private func makeChipLayout() -> UICollectionViewLayout {
         let itemSize  = NSCollectionLayoutSize(widthDimension: .fractionalWidth(0.25),
-                                               heightDimension: .absolute(40))
+                                               heightDimension: .absolute(42))
         let item      = NSCollectionLayoutItem(layoutSize: itemSize)
-        item.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5)
+        item.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
 
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0),
-                                               heightDimension: .absolute(40))
+                                               heightDimension: .absolute(42))
         let group     = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item])
 
         let section   = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = 10
+        section.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 20, trailing: 0)
 
         return UICollectionViewCompositionalLayout(section: section)
-    }
-
-    // MARK: - 关闭动画
-
-    @objc private func dismissPicker() {
-        panelBottomConstraint.constant = 500
-        UIView.animate(withDuration: 0.28, animations: {
-            self.dimView.alpha = 0
-            self.view.layoutIfNeeded()
-        }) { _ in
-            self.dismiss(animated: false)
-        }
-    }
-
-    // MARK: - 拖拽手势关闭
-
-    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-        let translation = gesture.translation(in: view).y
-        switch gesture.state {
-        case .changed:
-            if translation > 0 {
-                panelBottomConstraint.constant = -translation
-                view.layoutIfNeeded()
-            }
-        case .ended, .cancelled:
-            if translation > 80 {
-                dismissPicker()
-            } else {
-                panelBottomConstraint.constant = 0
-                UIView.animate(withDuration: 0.25) { self.view.layoutIfNeeded() }
-            }
-        default: break
-        }
     }
 }
 
@@ -248,25 +187,26 @@ extension FilterPickerViewController: UICollectionViewDataSource, UICollectionVi
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        Haptics.selection()
         selectedIndex = indexPath.item
         collectionView.reloadData()
-        // 短暂停留后关闭，让选中动画可见
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+            guard let self else { return }
             self.onSelect?(indexPath.item)
-            self.dismissPicker()
+            self.dismiss(animated: true)
         }
     }
 }
 
 // MARK: - ColorSwatchCell（色块模式）
 
-private class ColorSwatchCell: UICollectionViewCell {
+private final class ColorSwatchCell: UICollectionViewCell {
 
     static let reuseID = "ColorSwatchCell"
 
-    // 色块直径固定 34pt
-    private static let diameter: CGFloat = 34
+    private static let diameter: CGFloat = 36
 
+    private let ringView      = UIView()
     private let circleView    = UIView()
     private let gradientLayer = CAGradientLayer()
     private let checkmark     = UIImageView()
@@ -285,15 +225,19 @@ private class ColorSwatchCell: UICollectionViewCell {
     private func setup() {
         let d = Self.diameter
 
-        // 圆形：固定 cornerRadius，避免依赖 layoutSubviews 时机
+        ringView.layer.cornerRadius = (d + 6) / 2
+        ringView.layer.borderWidth  = 2
+        ringView.layer.borderColor  = UIColor.clear.cgColor
+        ringView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(ringView)
+
         circleView.layer.cornerRadius = d / 2
         circleView.clipsToBounds      = true
-        circleView.layer.borderWidth  = 2.5
-        circleView.layer.borderColor  = UIColor.clear.cgColor
+        circleView.layer.borderWidth  = 0.5
+        circleView.layer.borderColor  = UIColor.label.withAlphaComponent(0.12).cgColor
         circleView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(circleView)
+        ringView.addSubview(circleView)
 
-        // 彩虹渐变（全部颜色），frame 在 setup 时直接给定，不依赖 layoutSubviews
         gradientLayer.colors     = [UIColor.systemRed.cgColor,
                                     UIColor.systemOrange.cgColor,
                                     UIColor.systemYellow.cgColor,
@@ -308,7 +252,6 @@ private class ColorSwatchCell: UICollectionViewCell {
         gradientLayer.isHidden   = true
         circleView.layer.insertSublayer(gradientLayer, at: 0)
 
-        // 选中对勾
         let config = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
         checkmark.image     = UIImage(systemName: "checkmark", withConfiguration: config)
         checkmark.tintColor = .white
@@ -316,8 +259,7 @@ private class ColorSwatchCell: UICollectionViewCell {
         checkmark.translatesAutoresizingMaskIntoConstraints = false
         circleView.addSubview(checkmark)
 
-        // 颜色名称标签
-        titleLabel.font          = .systemFont(ofSize: 11)
+        titleLabel.font          = .systemFont(ofSize: 11.5)
         titleLabel.textColor     = .appTextSecondary
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 1
@@ -325,15 +267,20 @@ private class ColorSwatchCell: UICollectionViewCell {
         contentView.addSubview(titleLabel)
 
         NSLayoutConstraint.activate([
-            circleView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            circleView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
+            ringView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            ringView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 2),
+            ringView.widthAnchor.constraint(equalToConstant: d + 6),
+            ringView.heightAnchor.constraint(equalToConstant: d + 6),
+
+            circleView.centerXAnchor.constraint(equalTo: ringView.centerXAnchor),
+            circleView.centerYAnchor.constraint(equalTo: ringView.centerYAnchor),
             circleView.widthAnchor.constraint(equalToConstant: d),
             circleView.heightAnchor.constraint(equalToConstant: d),
 
             checkmark.centerXAnchor.constraint(equalTo: circleView.centerXAnchor),
             checkmark.centerYAnchor.constraint(equalTo: circleView.centerYAnchor),
 
-            titleLabel.topAnchor.constraint(equalTo: circleView.bottomAnchor, constant: 4),
+            titleLabel.topAnchor.constraint(equalTo: ringView.bottomAnchor, constant: 4),
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
         ])
@@ -345,29 +292,29 @@ private class ColorSwatchCell: UICollectionViewCell {
         if let c = color {
             circleView.backgroundColor = c
             gradientLayer.isHidden = true
+            // 浅色（如白色）色块上的对勾用深色提高对比度
+            var white: CGFloat = 0
+            c.getWhite(&white, alpha: nil)
+            checkmark.tintColor = white > 0.85 ? .appTextPrimary : .white
         } else {
-            // 全部颜色：显示品牌渐变
             circleView.backgroundColor = .clear
             gradientLayer.isHidden = false
+            checkmark.tintColor = .white
         }
 
         checkmark.isHidden = !selected
-
-        // 选中描边直接用 circleView.layer.borderColor（坐标系始终正确）
-        circleView.layer.borderColor = selected
-            ? (color ?? .white).withAlphaComponent(0.55).cgColor
+        ringView.layer.borderColor = selected
+            ? UIColor.appPrimary.resolvedColor(with: traitCollection).cgColor
             : UIColor.clear.cgColor
 
-        titleLabel.textColor = selected ? .appTextPrimary : .appTextSecondary
-        titleLabel.font = selected
-            ? .systemFont(ofSize: 11, weight: .semibold)
-            : .systemFont(ofSize: 11)
+        titleLabel.textColor = selected ? .appPrimary : .appTextSecondary
+        titleLabel.font = .systemFont(ofSize: 11.5, weight: selected ? .semibold : .regular)
     }
 }
 
 // MARK: - PickerChipCell
 
-private class PickerChipCell: UICollectionViewCell {
+private final class PickerChipCell: UICollectionViewCell {
 
     static let reuseID = "PickerChipCell"
 
@@ -384,23 +331,34 @@ private class PickerChipCell: UICollectionViewCell {
     }
 
     private func setup() {
-        contentView.layer.cornerRadius = 20
+        contentView.layer.cornerRadius = 14
         contentView.clipsToBounds = true
 
-        label.font          = .systemFont(ofSize: 14, weight: .medium)
+        label.font          = .systemFont(ofSize: 13.5, weight: .medium)
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(label)
         NSLayoutConstraint.activate([
             label.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -6),
         ])
     }
 
     func configure(title: String, selected: Bool) {
         label.text = title
-        // 与 ParamsPickerViewController 保持一致：选中用主色低透明度背景+主色文字
-        contentView.backgroundColor = selected ? .appPrimarySubtle : .appBackgroundTertiary
-        label.textColor             = selected ? .appPrimary : .appTextPrimary
+        contentView.backgroundColor = selected ? .appPrimary : .secondarySystemGroupedBackground
+        label.textColor             = selected ? .white : .appTextPrimary
+        label.font                  = .systemFont(ofSize: 13.5, weight: selected ? .semibold : .medium)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.12) {
+                self.contentView.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
+            }
+        }
     }
 }

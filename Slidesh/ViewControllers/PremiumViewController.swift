@@ -93,15 +93,8 @@ class PremiumViewController: UIViewController {
     }
 
     private func setupNavigationBar() {
-        let config = UIImage.SymbolConfiguration(weight: .bold)
-        let image = UIImage(systemName: "xmark", withConfiguration: config)
-        let closeItem = UIBarButtonItem(image: image, style: .plain, target: self, action: #selector(closeTapped))
-        closeItem.tintColor = .appTextPrimary
-        navigationItem.leftBarButtonItem = closeItem
-
-        navigationController?.navigationBar.setBackgroundImage(UIImage(), for: .default)
-        navigationController?.navigationBar.shadowImage = UIImage()
-        navigationController?.navigationBar.isTranslucent = true
+        // 使用原生关闭按钮，iOS 26+ 自动拥有圆形 Liquid Glass 底座；不覆写 backgroundImage 以免破坏原生材质
+        navigationItem.leftBarButtonItem = .makeCloseItem(target: self, action: #selector(closeTapped))
     }
 
     private func setupScrollView() {

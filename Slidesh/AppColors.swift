@@ -8,7 +8,7 @@
 import UIKit
 
 // MARK: - App 颜色系统
-// 主色调：#0640AD（深宝蓝），用于按钮背景等主要交互元素
+// 主色调：#2F5BD6（品牌蓝，取自 UI 设计稿 CTA 按钮），用于按钮背景等主要交互元素
 // 浅色主题：纯净白色系，参考截图风格
 // 深色主题：深邃蓝黑色调
 // 使用方式: view.backgroundColor = .appBackgroundPrimary
@@ -16,20 +16,20 @@ extension UIColor {
 
     // MARK: - 分类/筛选 Chip 未选中状态颜色
 
-    // 浅色：#D0E6FE 品牌蓝极浅；深色：渐变终点色 15% 透明度
+    // 浅色：主色 8% 透明（贴合设计稿的浅色 chip）；深色：主色亮变体 15% 透明
     static var appChipUnselectedBackground: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.471, green: 0.710, blue: 0.953, alpha: 0.15)
-                : UIColor(red: 0.816, green: 0.902, blue: 0.996, alpha: 1.0)
+                ? UIColor(red: 0.486, green: 0.612, blue: 0.941, alpha: 0.15)
+                : UIColor(red: 0.184, green: 0.357, blue: 0.839, alpha: 0.08)
         }
     }
 
-    // 浅色：主色；深色：渐变终点色 #78B5F3
+    // 浅色：主色；深色：主色亮变体 #7C9CF0
     static var appChipUnselectedText: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.471, green: 0.710, blue: 0.953, alpha: 1.0)
+                ? UIColor(red: 0.486, green: 0.612, blue: 0.941, alpha: 1.0)
                 : appPrimary
         }
     }
@@ -42,12 +42,12 @@ extension UIColor {
 
     // MARK: - 主题色
 
-    // 品牌主色 #0640AD 深宝蓝（按钮背景等）
+    // 品牌主色 #2F5BD6 品牌蓝（按钮背景等），取自设计稿 CTA
     static var appPrimary: UIColor {
         return UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 0.098, green: 0.306, blue: 0.761, alpha: 1.0)   // #1A4EC2 暗时适当提亮
-                : UIColor(red: 0.024, green: 0.251, blue: 0.678, alpha: 1.0)   // #0640AD 深宝蓝
+                ? UIColor(red: 0.290, green: 0.455, blue: 0.910, alpha: 1.0)   // #4A74E8 暗时适当提亮
+                : UIColor(red: 0.184, green: 0.357, blue: 0.839, alpha: 1.0)   // #2F5BD6 品牌蓝
         }
     }
 
@@ -55,8 +55,8 @@ extension UIColor {
     static var appPrimaryLight: UIColor {
         return UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 0.35, green: 0.55, blue: 0.95, alpha: 1.0)      // #598CF2 亮蓝
-                : UIColor(red: 0.16, green: 0.40, blue: 0.85, alpha: 1.0)      // #2966D9 中宝蓝
+                ? UIColor(red: 0.486, green: 0.612, blue: 0.941, alpha: 1.0)   // #7C9CF0 亮蓝
+                : UIColor(red: 0.290, green: 0.455, blue: 0.910, alpha: 1.0)   // #4A74E8 中品牌蓝
         }
     }
 
@@ -64,8 +64,8 @@ extension UIColor {
     static var appPrimaryDark: UIColor {
         return UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 0.016, green: 0.180, blue: 0.541, alpha: 1.0)   // #042E8A 深暗蓝
-                : UIColor(red: 0.010, green: 0.157, blue: 0.478, alpha: 1.0)   // #02287A 更深宝蓝
+                ? UIColor(red: 0.090, green: 0.204, blue: 0.549, alpha: 1.0)   // #17348C 深暗蓝
+                : UIColor(red: 0.114, green: 0.247, blue: 0.659, alpha: 1.0)   // #1D3FA8 设计稿 hover 色
         }
     }
 
@@ -78,8 +78,8 @@ extension UIColor {
     static var appPrimarySubtle: UIColor {
         return UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 0.098, green: 0.306, blue: 0.761, alpha: 0.20)  // 主色 20% 透明
-                : UIColor(red: 0.024, green: 0.251, blue: 0.678, alpha: 0.10)  // 主色 10% 透明
+                ? UIColor(red: 0.290, green: 0.455, blue: 0.910, alpha: 0.20)  // 主色 20% 透明
+                : UIColor(red: 0.184, green: 0.357, blue: 0.839, alpha: 0.10)  // 主色 10% 透明
         }
     }
 
@@ -213,8 +213,8 @@ extension UIColor {
     static var appTabBarSelected: UIColor {
         return UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)  // #FFFFFF 浅蓝
-                : UIColor(red: 0.024, green: 0.251, blue: 0.678, alpha: 1.0)  // #0640AD 主色
+                ? UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)  // #FFFFFF
+                : appPrimary  // #2F5BD6 主色
         }
     }
 

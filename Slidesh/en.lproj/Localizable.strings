@@ -297,7 +297,7 @@
 "用户协议" = "User Agreement";
 "用于 AI 生成 PPT 的主题文字及相关描述信息" = "Topic text and related descriptions used for AI PPT generation";
 "邮箱或手机号" = "Email or phone number";
-"有什么想法，说给 AI 听" = "Share your ideas with AI";
+"有什么想法，说给 AI 听" = "Share your ideas\nwith AI";
 "语言" = "Language";
 "预览结果" = "Preview Result";
 "员工" = "Employee";
@@ -370,3 +370,13 @@
 "服务器无响应" = "No response from server";
 "数据解密失败" = "Failed to decrypt data";
 "任务创建失败，无法获取 taskId" = "Failed to create task: taskId missing";
+
+/* Native Liquid Glass UI Navigation & Sheets */
+"模板" = "Templates";
+"作品" = "Works";
+"转换" = "Convert";
+"新建 PPT" = "New PPT";
+"关闭" = "Close";
+"重置" = "Reset";
+"切换视图" = "Switch View";
+"模板预览" = "Template Preview";

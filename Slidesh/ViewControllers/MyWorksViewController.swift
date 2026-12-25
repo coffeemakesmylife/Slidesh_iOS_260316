@@ -21,8 +21,10 @@ private class PPTGridCell: UICollectionViewCell {
         super.init(frame: frame)
 
         var bg = UIBackgroundConfiguration.listGroupedCell()
-        bg.backgroundColor = .appCardBackground.withAlphaComponent(0.7)
-        bg.cornerRadius    = 14
+        bg.backgroundColor = .appCardBackground.withAlphaComponent(0.84)
+        bg.cornerRadius    = 16
+        bg.strokeColor     = UIColor.appCardBorder.withAlphaComponent(0.6)
+        bg.strokeWidth     = 0.5
         backgroundConfiguration = bg
 
         coverView.contentMode   = .scaleAspectFill
@@ -70,6 +72,15 @@ private class PPTGridCell: UICollectionViewCell {
         super.prepareForReuse()
         coverView.kf.cancelDownloadTask()
         coverView.image = nil
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.14) {
+                self.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.96, y: 0.96) : .identity
+            }
+        }
     }
 
     func configure(with info: PPTInfo) {
@@ -137,6 +148,7 @@ class MyWorksViewController: UIViewController {
     // T6：记录进入页面次数，第3次且有作品时触发评分
     private var visitCount = 0
     private var collectionView: UICollectionView!
+    private let refreshControl = UIRefreshControl()
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f
@@ -178,6 +190,7 @@ class MyWorksViewController: UIViewController {
     private func fetchPPTs() {
         PPTAPIService.shared.listMyPPTs { [weak self] result in
             guard let self else { return }
+            self.refreshControl.endRefreshing()
             if case .success(let list) = result {
                 self.ppts = list
                 self.collectionView.collectionViewLayout.invalidateLayout()
@@ -186,12 +199,21 @@ class MyWorksViewController: UIViewController {
         }
     }
 
+    @objc private func handleRefresh() {
+        outlines = WorksStore.shared.outlines
+        fetchPPTs()
+    }
+
     // MARK: - 布局
 
     private func setupCollectionView() {
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .always
+        collectionView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 24, right: 0)
+        refreshControl.tintColor = .appPrimary
+        refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
+        collectionView.refreshControl = refreshControl
         collectionView.dataSource = self
         collectionView.delegate   = self
 
@@ -286,18 +308,21 @@ extension MyWorksViewController: UICollectionViewDataSource {
             if ppts.isEmpty {
                 let cell = collectionView.dequeueReusableCell(
                     withReuseIdentifier: "PlaceholderCell", for: indexPath)
-                cell.backgroundConfiguration = .clear()
+                var bg = UIBackgroundConfiguration.listGroupedCell()
+                bg.backgroundColor = .appCardBackground.withAlphaComponent(0.76)
+                bg.cornerRadius = 18
+                cell.backgroundConfiguration = bg
                 // tag=1 防止复用时重复添加子视图
                 if cell.contentView.viewWithTag(1) == nil {
-                    let icon = UIImageView(image: UIImage(systemName: "photo.on.rectangle.angled"))
-                    icon.tintColor = .secondaryLabel
-                    icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 24, weight: .regular)
+                    let icon = UIImageView(image: UIImage(systemName: "sparkles.rectangle.stack"))
+                    icon.tintColor = .appPrimary
+                    icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 24, weight: .medium)
                     icon.contentMode = .scaleAspectFit
 
                     let label = UILabel()
                     label.text      = NSLocalizedString("暂无 PPT 文件", comment: "")
-                    label.textColor = .secondaryLabel
-                    label.font      = .systemFont(ofSize: 14)
+                    label.textColor = .appTextSecondary
+                    label.font      = .systemFont(ofSize: 14, weight: .medium)
 
                     let stack = UIStackView(arrangedSubviews: [icon, label])
                     stack.tag       = 1
@@ -363,11 +388,22 @@ extension MyWorksViewController: UICollectionViewDelegate {
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: true)
 
-        if indexPath.section == 0, !ppts.isEmpty {
-            let info = ppts[indexPath.item]
-            navigationController?.pushViewController(PPTPreviewViewController(pptInfo: info, canChangeTemplate: true, source: .myWorks), animated: true)
+        if indexPath.section == 0 {
+            if !ppts.isEmpty {
+                Haptics.lightImpact()
+                let info = ppts[indexPath.item]
+                navigationController?.pushViewController(PPTPreviewViewController(pptInfo: info, canChangeTemplate: true, source: .myWorks), animated: true)
+            } else {
+                // 空态点击一键弹出新建 PPT
+                Haptics.lightImpact()
+                let newVC = NewProjectViewController()
+                let nav = CustomNavigationController(rootViewController: newVC)
+                nav.modalPresentationStyle = .fullScreen
+                present(nav, animated: true)
+            }
 
         } else if indexPath.section == 1, !outlines.isEmpty {
+            Haptics.lightImpact()
             let r = outlines[indexPath.item]
             navigationController?.pushViewController(SavedOutlineViewController(record: r), animated: true)
         }

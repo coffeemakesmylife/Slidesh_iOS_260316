@@ -32,20 +32,37 @@ class NewProjectViewController: UIViewController {
     private let generateButton   = UIButton(type: .system)
 
     // 生成按钮渐变层（需在 viewDidLayoutSubviews 中更新 frame）
-    private var generateGradient: CAGradientLayer?
     private weak var generateContainer: UIView?
     // 生成中 loading 指示器
     private weak var generateSpinner: UIActivityIndicatorView?
 
     // 卡片垂直位置约束（键盘弹出时动态调整）
+    /// 卡片在「副标题 ↔ CTA」区域内垂直居中，constant 用于给建议浮层让位
     private var cardCenterYConstraint: NSLayoutConstraint!
+    /// 卡片与该区域上下边的最小间距
+    private let cardAreaInset: CGFloat = 16
+    /// 主题建议浮层撑开的额外下移量
+    private var suggestionsExtra: CGFloat = 0
+    /// 键盘避让时卡片的上移量（>= 0）
+    private var keyboardShift: CGFloat = 0
     // subLabel 底部约束（TopicSuggestionsView 出现时上移）
-    private var subLabelBottomConstraint: NSLayoutConstraint!
+    /// 副标题引用，卡片顶部挂在它下方
+    private weak var sloganSubLabel: UILabel?
+    /// 标题区顶部约束：键盘避让时整条内容链（标题→卡片）一起上移
+    private var sloganTopConstraint: NSLayoutConstraint!
+    /// 标题区与安全区顶部的基础间距
+    private let sloganTopSpacing: CGFloat = 24
+    /// 生成按钮底部约束（键盘弹起时上移到键盘之上）
+    private var ctaBottomConstraint: NSLayoutConstraint!
+    /// 生成按钮与安全区底部的基础间距（设计稿 34）
+    private let ctaBottomSpacing: CGFloat = 34
+    /// 生成按钮高度（设计稿 58）
+    private let generateButtonHeight: CGFloat = 58
 
     // 输入框高度约束（动态更新）
     private var textViewHeightConstraint: NSLayoutConstraint!
-    private let minInputHeight: CGFloat = 44
-    private let maxInputHeight: CGFloat = 120
+    private let minInputHeight: CGFloat = 78    // 设计稿输入区最小高度
+    private let maxInputHeight: CGFloat = 160
 
     // 参数 Chip 引用
     private var inspireChip: ParamChip!
@@ -72,9 +89,9 @@ class NewProjectViewController: UIViewController {
         navigationItem.title = ""
         addMeshGradientBackground()
         setupNav()
-        setupCard()      // 先将 cardView 加入视图层级
+        setupSlogan()    // 标题区锚在安全区顶部，卡片再挂到副标题下方
+        setupCard()
         updateTemplateRow()  // 同步外部赋值的预选模板（赋值早于 viewDidLoad）
-        setupSlogan()    // 再建立 subLabel → cardView 的底部约束
         setupTopicSuggestions()
         setupKeyboardDismiss()
         setupKeyboardObservers()
@@ -88,78 +105,75 @@ class NewProjectViewController: UIViewController {
     // MARK: - 导航栏
 
     private func setupNav() {
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "xmark"),
-            style: .plain,
-            target: self,
-            action: #selector(dismissSelf)
-        )
+        // 原生关闭按钮：iOS 26+ 自动拥有圆形 Liquid Glass 底座
+        navigationItem.leftBarButtonItem = .makeCloseItem(target: self, action: #selector(dismissSelf))
     }
 
     // MARK: - Slogan 区域
 
     private func setupSlogan() {
-        let iconConfig = UIImage.SymbolConfiguration(pointSize: 38, weight: .light)
+        // 设计稿：图标 / 大标题 / 副标题左对齐，锚在安全区顶部，不随卡片浮动
+        let iconConfig = UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)
         let iconView   = UIImageView(image: UIImage(systemName: "sparkles", withConfiguration: iconConfig))
-        iconView.tintColor   = .appPrimaryLight
+        iconView.tintColor   = .appPrimary
         iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(iconView)
 
         let mainLabel = UILabel()
         mainLabel.text          = NSLocalizedString("有什么想法，说给 AI 听", comment: "")
-        mainLabel.font          = .systemFont(ofSize: 22, weight: .bold)
+        mainLabel.font          = .systemFont(ofSize: 32, weight: .heavy)
         mainLabel.textColor     = .appTextPrimary
-        mainLabel.textAlignment = .center
+        mainLabel.textAlignment = .natural
+        mainLabel.numberOfLines = 0   // 自然折行，无需按语言硬编码换行位置
         mainLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mainLabel)
 
         let subLabel = UILabel()
         subLabel.text          = NSLocalizedString("AI 帮你整理成一套完整的PPT", comment: "")
-        subLabel.font          = .systemFont(ofSize: 14)
+        subLabel.font          = .systemFont(ofSize: 15)
         subLabel.textColor     = .appTextSecondary
-        subLabel.textAlignment = .center
+        subLabel.textAlignment = .natural
+        subLabel.numberOfLines = 0
         subLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(subLabel)
+        sloganSubLabel = subLabel
 
-        // 布局方向从下往上：subLabel 底部紧贴卡片顶，mainLabel/icon 依次叠上
-        subLabelBottomConstraint = subLabel.bottomAnchor.constraint(
-            equalTo: cardView.topAnchor, constant: -20)
-
+        let guide = view.safeAreaLayoutGuide
+        sloganTopConstraint = iconView.topAnchor.constraint(equalTo: guide.topAnchor, constant: sloganTopSpacing)
         NSLayoutConstraint.activate([
-            subLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            subLabelBottomConstraint,
+            iconView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            sloganTopConstraint,
+            iconView.widthAnchor.constraint(equalToConstant: 34),
+            iconView.heightAnchor.constraint(equalToConstant: 34),
 
-            mainLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            mainLabel.bottomAnchor.constraint(equalTo: subLabel.topAnchor, constant: -6),
+            mainLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            mainLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            mainLabel.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 20),
 
-            iconView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            iconView.bottomAnchor.constraint(equalTo: mainLabel.topAnchor, constant: -14),
-            iconView.widthAnchor.constraint(equalToConstant: 48),
-            iconView.heightAnchor.constraint(equalToConstant: 48),
+            subLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            subLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            subLabel.topAnchor.constraint(equalTo: mainLabel.bottomAnchor, constant: 10),
         ])
     }
 
     // MARK: - 输入卡片
 
     private func setupCard() {
-        cardView.backgroundColor     = .appCardBackground.withAlphaComponent(0.7)
-        cardView.layer.cornerRadius  = 30
+        cardView.backgroundColor     = .appCardBackground.withAlphaComponent(0.88)
+        cardView.layer.cornerRadius  = 24
         cardView.layer.shadowColor   = UIColor.black.cgColor
-        cardView.layer.shadowOpacity = 0.1
-        cardView.layer.shadowRadius  = 24
-        cardView.layer.shadowOffset  = CGSize(width: 0, height: 6)
+        cardView.layer.shadowRadius  = 16
+        cardView.layer.shadowOffset  = CGSize(width: 0, height: 10)
         cardView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(cardView)
 
-        // 卡片描边（dark mode 自适应）
-        updateCardBorder()
+        // 卡片描边与投影（dark mode 自适应）
+        updateCardAppearance()
 
-        cardCenterYConstraint = cardView.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: 10)
         NSLayoutConstraint.activate([
-            cardView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            cardView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            cardCenterYConstraint,
+            cardView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            cardView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
         ])
 
         let inputContainer = buildThemeRow()
@@ -171,6 +185,24 @@ class NewProjectViewController: UIViewController {
 
         // 生成按钮独立在卡片外部
         buildGenerateButton()
+        // CTA 就位后，才能把卡片居中到「副标题 ↔ CTA」之间
+        setupCardVerticalCentering()
+    }
+
+    /// 卡片对齐屏幕视觉中心（安全区中心），并与标题、CTA 保持最小间距
+    private func setupCardVerticalCentering() {
+        guard let subLabel = sloganSubLabel, let cta = generateContainer else { return }
+
+        cardCenterYConstraint = cardView.centerYAnchor.constraint(
+            equalTo: view.safeAreaLayoutGuide.centerYAnchor)
+        cardCenterYConstraint.isActive = true
+
+        // 上下最小间距设为非必需：键盘弹起压缩空间时退让，而不是抛约束冲突
+        for c in [cardView.topAnchor.constraint(greaterThanOrEqualTo: subLabel.bottomAnchor, constant: cardAreaInset),
+                  cta.topAnchor.constraint(greaterThanOrEqualTo: cardView.bottomAnchor, constant: cardAreaInset)] {
+            c.priority = .init(999)
+            c.isActive = true
+        }
     }
 
     // 主题建议浮层：定位在 cardView 上方，靠右对齐
@@ -190,22 +222,19 @@ class NewProjectViewController: UIViewController {
         ])
     }
 
-    private func updateCardBorder() {
-        let color = UIColor.appCardBorder.resolvedColor(with: traitCollection)
-        cardView.layer.borderColor = color.cgColor
+    /// CGColor 与 shadowOpacity 不会跟随 trait 自动更新，主题切换时手动重设
+    private func updateCardAppearance() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        cardView.layer.borderColor = UIColor.appCardBorder
+            .resolvedColor(with: traitCollection).cgColor
         cardView.layer.borderWidth = 1.5
+        // 深色底上需要更重的投影才能把输入框从背景里托出来（设计稿 rgba(0,0,0,.42) / .10）
+        cardView.layer.shadowOpacity = isDark ? 0.42 : 0.10
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        updateCardBorder()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        if let gc = generateContainer {
-            generateGradient?.frame = gc.bounds
-        }
+        updateCardAppearance()
     }
 
     // MARK: - 主题输入区（UITextView + 动态高度）
@@ -267,12 +296,27 @@ class NewProjectViewController: UIViewController {
         shiftSubLabel(by: h)
     }
 
-    /// 根据 TopicSuggestionsView 高度调整 subLabel 底部间距（0 = 复位）
+    /// 卡片上方空间不足以放下建议浮层时，按缺口把卡片下移（0 = 复位）
     private func shiftSubLabel(by suggestionsHeight: CGFloat) {
-        // base -20：subLabel 与卡片顶的基础间距；有建议时再追加高度 + 20 上间距
-        let extra = suggestionsHeight > 0 ? suggestionsHeight + 20 : 0
-        subLabelBottomConstraint.constant = -(20 + extra)
-        UIView.animate(withDuration: 0.25) { self.view.layoutIfNeeded() }
+        if suggestionsHeight > 0, let subLabel = sloganSubLabel {
+            // 当前卡片上方的净空 = 卡片顶 - 副标题底 - 已生效的下移量
+            let gapAbove = cardView.frame.minY - subLabel.frame.maxY - suggestionsExtra
+            suggestionsExtra = max(0, suggestionsHeight + 20 - gapAbove)
+        } else {
+            suggestionsExtra = 0
+        }
+        applyCardOffset(duration: 0.25, curve: nil)
+    }
+
+    /// 卡片吃建议浮层的下移，键盘避让作用在标题区（区域随之整体上移）
+    private func applyCardOffset(duration: Double, curve: UInt?) {
+        // 卡片独立居中，键盘位移需同时作用在卡片和标题区，两者一起上移
+        cardCenterYConstraint.constant = suggestionsExtra - keyboardShift
+        sloganTopConstraint.constant   = sloganTopSpacing - keyboardShift
+        let options = curve.map { UIView.AnimationOptions(rawValue: $0 << 16) } ?? []
+        UIView.animate(withDuration: duration, delay: 0, options: options) {
+            self.view.layoutIfNeeded()
+        }
     }
 
     private func applyTopic(_ topic: String) {
@@ -480,46 +524,35 @@ class NewProjectViewController: UIViewController {
 
     private func buildMoreButton() -> UIButton {
         let btn = UIButton(type: .system)
-        let cfg = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        btn.setImage(UIImage(systemName: "line.3.horizontal.decrease", withConfiguration: cfg), for: .normal)
+        let cfg = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        btn.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: cfg), for: .normal)
         btn.tintColor = .appTextSecondary
         btn.addTarget(self, action: #selector(moreParamsTapped), for: .touchUpInside)
         btn.translatesAutoresizingMaskIntoConstraints = false
         return btn
     }
 
-    // MARK: - 生成按钮（独立在卡片外部）
+    // MARK: - 生成按钮（独立在卡片外部，采用原生 Liquid Glass 强调样式）
 
     private func buildGenerateButton() {
         let container = UIView()
-        container.layer.cornerRadius = 22
-        container.clipsToBounds      = true
+        container.backgroundColor = .clear
         container.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(container)
         generateContainer = container
 
-        let gradient        = CAGradientLayer()
-        gradient.colors     = [UIColor.appGradientStart.cgColor,
-                                UIColor.appGradientMid.cgColor,
-                                UIColor.appGradientEnd.cgColor]
-        gradient.locations  = [0.0, 0.5, 1.0]
-        gradient.startPoint = CGPoint(x: 0, y: 0.5)
-        gradient.endPoint   = CGPoint(x: 1, y: 0.5)
-        container.layer.insertSublayer(gradient, at: 0)
-        generateGradient = gradient
-
-        generateButton.setTitle(NSLocalizedString("立即生成", comment: ""), for: .normal)
-        let imgCfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        generateButton.setImage(UIImage(systemName: "sparkles", withConfiguration: imgCfg), for: .normal)
-        generateButton.tintColor        = .white
-        generateButton.setTitleColor(.white, for: .normal)
-        generateButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
-        generateButton.semanticContentAttribute = .forceLeftToRight
-        generateButton.imageEdgeInsets  = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 8)
-        generateButton.titleEdgeInsets  = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 0)
+        applyGenerateButtonConfiguration(generating: false)
         generateButton.addTarget(self, action: #selector(generateTapped), for: .touchUpInside)
         generateButton.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(generateButton)
+
+        // 旧系统补足主色投影（iOS 26+ 原生 Liquid Glass 自带环境光影）
+        if #unavailable(iOS 26.0) {
+            container.layer.shadowColor   = UIColor.appPrimary.cgColor
+            container.layer.shadowOpacity = 0.28
+            container.layer.shadowRadius  = 14
+            container.layer.shadowOffset  = CGSize(width: 0, height: 10)
+        }
 
         // loading 转圈，生成时覆盖按钮文字
         let spinner = UIActivityIndicatorView(style: .medium)
@@ -534,18 +567,36 @@ class NewProjectViewController: UIViewController {
             spinner.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
 
+        ctaBottomConstraint = container.bottomAnchor.constraint(
+            equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -ctaBottomSpacing)
+        let cardGap = container.topAnchor.constraint(greaterThanOrEqualTo: cardView.bottomAnchor, constant: 16)
+        cardGap.priority = .init(999)
+        cardGap.isActive = true
+
         NSLayoutConstraint.activate([
-            // 紧贴卡片底部，与卡片左右对齐
-            container.topAnchor.constraint(equalTo: cardView.bottomAnchor, constant: 12),
+            ctaBottomConstraint,
             container.leadingAnchor.constraint(equalTo: cardView.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: cardView.trailingAnchor),
-            container.heightAnchor.constraint(equalToConstant: 60),
+            container.heightAnchor.constraint(equalToConstant: generateButtonHeight),
 
             generateButton.topAnchor.constraint(equalTo: container.topAnchor),
             generateButton.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             generateButton.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             generateButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
+    }
+
+    private func applyGenerateButtonConfiguration(generating: Bool) {
+        var config = UIButton.Configuration.appProminentGlass(tint: .appPrimary, cornerStyle: .capsule)
+        if !generating {
+            var titleAttr = AttributedString(NSLocalizedString("立即生成", comment: ""))
+            titleAttr.font = .systemFont(ofSize: 17, weight: .bold)
+            config.attributedTitle = titleAttr
+            let imgCfg = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            config.image = UIImage(systemName: "sparkles", withConfiguration: imgCfg)
+            config.imagePadding = 8
+        }
+        generateButton.configuration = config
     }
 
     // MARK: - 键盘
@@ -575,17 +626,17 @@ class NewProjectViewController: UIViewController {
 
         // 键盘顶部（在当前 view 坐标系中）
         let kbTop = view.convert(kbValue.cgRectValue, from: nil).minY
-        // 生成按钮底部（cardView 底 + 12 间距 + 60 按钮高）
-        let buttonBottom = cardView.frame.maxY + 72
-        // 超出部分就是需要上移的距离，额外留 16pt 间距
-        let overlap = buttonBottom - (kbTop - 16)
-        guard overlap > 0 else { return }
 
-        cardCenterYConstraint.constant = 10 - overlap
-        UIView.animate(withDuration: duration, delay: 0,
-                       options: UIView.AnimationOptions(rawValue: curve << 16)) {
-            self.view.layoutIfNeeded()
-        }
+        // CTA 上移到键盘之上，留 16 间距；卡片居中在「副标题 ↔ CTA」区域内，会自动跟着上移
+        ctaBottomConstraint.constant = -(view.bounds.height - kbTop + 16)
+
+        // 卡片底压到 CTA 时，标题区与卡片一起上移
+        let ctaTop = kbTop - 16 - generateButtonHeight
+        // 减去已生效的位移，避免多次触发时基准漂移
+        let naturalCardBottom = cardView.frame.maxY + keyboardShift
+        keyboardShift = max(0, naturalCardBottom + cardAreaInset - ctaTop)
+
+        applyCardOffset(duration: duration, curve: curve)
     }
 
     @objc private func keyboardWillHide(_ notification: Notification) {
@@ -594,11 +645,9 @@ class NewProjectViewController: UIViewController {
               let curve    = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt
         else { return }
 
-        cardCenterYConstraint.constant = 10
-        UIView.animate(withDuration: duration, delay: 0,
-                       options: UIView.AnimationOptions(rawValue: curve << 16)) {
-            self.view.layoutIfNeeded()
-        }
+        ctaBottomConstraint.constant = -ctaBottomSpacing
+        keyboardShift = 0
+        applyCardOffset(duration: duration, curve: curve)
     }
 
     deinit {
@@ -607,13 +656,26 @@ class NewProjectViewController: UIViewController {
 
     // MARK: - Actions
 
-    @objc private func dismissSelf()     { dismiss(animated: true) }
-    @objc private func dismissKeyboard() { view.endEditing(true) }
-    @objc private func moreParamsTapped() { showParamsPicker() }
+    @objc private func dismissSelf()      { dismiss(animated: true) }
+    @objc private func dismissKeyboard()  { view.endEditing(true) }
+    @objc private func moreParamsTapped() {
+        Haptics.lightImpact()
+        showParamsPicker()
+    }
 
     @objc private func generateTapped() {
         let theme = themeTextView.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !theme.isEmpty else { themeTextView.becomeFirstResponder(); return }
+        guard !theme.isEmpty else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            themeTextView.becomeFirstResponder()
+            // 轻微抖动提示输入主题
+            let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            shake.values = [-6, 6, -4, 4, -2, 2, 0]
+            shake.duration = 0.3
+            cardView.layer.add(shake, forKey: "shake")
+            return
+        }
+        Haptics.mediumImpact()
         startAIGeneration()
     }
 
@@ -627,7 +689,7 @@ class NewProjectViewController: UIViewController {
                 self.setGenerating(false)
                 let premiumVC = PremiumViewController()
                 premiumVC.onPurchased = { [weak self] in self?.startAIGeneration() }
-                let nav = UINavigationController(rootViewController: premiumVC)
+                let nav = CustomNavigationController(rootViewController: premiumVC)
                 nav.modalPresentationStyle = .fullScreen
                 self.present(nav, animated: true)
                 return
@@ -671,15 +733,11 @@ class NewProjectViewController: UIViewController {
     private func setGenerating(_ generating: Bool) {
         generateButton.isEnabled = !generating
         generateContainer?.alpha = generating ? 0.85 : 1.0
+        applyGenerateButtonConfiguration(generating: generating)
         if generating {
-            generateButton.setTitle("", for: .normal)
-            generateButton.setImage(nil, for: .normal)
             generateSpinner?.startAnimating()
         } else {
             generateSpinner?.stopAnimating()
-            generateButton.setTitle(NSLocalizedString("立即生成", comment: ""), for: .normal)
-            let imgCfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            generateButton.setImage(UIImage(systemName: "sparkles", withConfiguration: imgCfg), for: .normal)
             generateTask = nil
         }
     }
@@ -697,25 +755,24 @@ class NewProjectViewController: UIViewController {
         let picker = InspirationPickerViewController()
         picker.onSelect = { [weak self] category in
             guard let self else { return }
-            // 参数栏 chip 显示选中的行业名
             self.inspireChip.updateLabel(category.name)
             self.showTopicSuggestions(topics: category.topics)
         }
-        picker.modalPresentationStyle = .pageSheet
-        if let sheet = picker.sheetPresentationController {
-            sheet.detents               = [.medium()]
-            sheet.prefersGrabberVisible = true
-        }
-        present(picker, animated: true)
+        presentNativeSheet(
+            picker,
+            detents: [.medium(), .large()],
+            prefersGrabber: true,
+            prefersScrollingExpands: true,
+            wrapInNavigation: true
+        )
     }
 
     private func showParamsPicker() {
-        view.endEditing(true)  // 弹出前收起键盘
+        view.endEditing(true)
 
-        // 若当前值不在数组中，则说明之前选了自定义（index 指向数组末尾之后）
         let scenes    = ParamsPickerViewController.scenes
         let audiences = ParamsPickerViewController.audiences
-        let sceneIdx  = scenes.firstIndex(of: selectedScene) ?? scenes.count      // 不在数组则指向"自定义"位置
+        let sceneIdx  = scenes.firstIndex(of: selectedScene) ?? scenes.count
         let audIdx    = audiences.firstIndex(of: selectedAudience) ?? audiences.count
 
         var current = ParamsPickerViewController.Selection(
@@ -724,7 +781,6 @@ class NewProjectViewController: UIViewController {
             sceneIndex:    sceneIdx,
             audienceIndex: audIdx
         )
-        // 恢复自定义文本
         if sceneIdx >= scenes.count    { current.customScene    = selectedScene }
         if audIdx   >= audiences.count { current.customAudience = selectedAudience }
 
@@ -733,19 +789,19 @@ class NewProjectViewController: UIViewController {
             guard let self else { return }
             self.selectedLength   = sel.length.value
             self.selectedLanguage = sel.language.value
-            self.selectedScene    = sel.scene     // 自定义时返回 customScene
-            self.selectedAudience = sel.audience  // 自定义时返回 customAudience
+            self.selectedScene    = sel.scene
+            self.selectedAudience = sel.audience
             self.pageChip.updateLabel("\(sel.length.display) \(sel.length.detail)")
             self.langChip.updateLabel(sel.language.display)
         }
 
-        // 使用 native sheet medium detent
-        picker.modalPresentationStyle = .pageSheet
-        if let sheet = picker.sheetPresentationController {
-            sheet.detents                = [.medium(), .large()]
-            sheet.prefersGrabberVisible  = true
-        }
-        present(picker, animated: true)
+        presentNativeSheet(
+            picker,
+            detents: [.medium(), .large()],
+            prefersGrabber: true,
+            prefersScrollingExpands: true,
+            wrapInNavigation: true
+        )
     }
 }
 
@@ -820,23 +876,26 @@ private class ParamChip: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func setup(symbol: String, label: String) {
-        backgroundColor    = .appBackgroundSecondary
-        layer.cornerRadius = 14
+        // 全圆角胶囊风格，与全站 Liquid Glass 圆润几何统一
+        backgroundColor     = .appBackgroundSecondary
+        layer.cornerRadius  = 16
+        layer.borderWidth   = 0.5
+        updateBorderColor()
 
-        let iconCfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)
         iconView.image       = UIImage(systemName: symbol, withConfiguration: iconCfg)
-        iconView.tintColor   = .appTextSecondary
+        iconView.tintColor   = .appPrimary
         iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
 
         textLabel.text      = label
-        textLabel.font      = .systemFont(ofSize: 13, weight: .medium)
-        textLabel.textColor = .appTextPrimary
+        textLabel.font      = .systemFont(ofSize: 12.5, weight: .medium)
+        textLabel.textColor = .appTextSecondary
         textLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let chevronCfg = UIImage.SymbolConfiguration(pointSize: 9, weight: .medium)
+        let chevronCfg = UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)
         chevron.image       = UIImage(systemName: "chevron.down", withConfiguration: chevronCfg)
-        chevron.tintColor   = .appTextTertiary
+        chevron.tintColor   = .appTextSecondary
         chevron.contentMode = .scaleAspectFit
         chevron.translatesAutoresizingMaskIntoConstraints = false
 
@@ -849,10 +908,10 @@ private class ParamChip: UIView {
 
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 15),
-            iconView.heightAnchor.constraint(equalToConstant: 15),
+            iconView.widthAnchor.constraint(equalToConstant: 13),
+            iconView.heightAnchor.constraint(equalToConstant: 13),
 
-            textLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 5),
+            textLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
             textLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
             chevron.leadingAnchor.constraint(equalTo: textLabel.trailingAnchor, constant: 4),
@@ -866,7 +925,20 @@ private class ParamChip: UIView {
 
     func updateLabel(_ text: String) { textLabel.text = text }
 
+    /// 设计稿 rgba(28,27,34,.10)：用一级文字色的 10% 透明，深浅色自动适配
+    private func updateBorderColor() {
+        layer.borderColor = UIColor.appTextPrimary
+            .resolvedColor(with: traitCollection)
+            .withAlphaComponent(0.10).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        updateBorderColor()
+    }
+
     @objc private func didTap() {
+        Haptics.lightImpact()
         UIView.animate(withDuration: 0.1,
                        animations: { self.transform = CGAffineTransform(scaleX: 0.94, y: 0.94) }) { _ in
             UIView.animate(withDuration: 0.1) { self.transform = .identity }

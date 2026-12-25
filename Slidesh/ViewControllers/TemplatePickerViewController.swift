@@ -44,8 +44,7 @@ class TemplatePickerViewController: UIViewController {
         title = NSLocalizedString("换模板", comment: "")
         view.backgroundColor = .systemGroupedBackground
 
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            title: NSLocalizedString("取消", comment: ""), style: .plain, target: self, action: #selector(cancelTapped))
+        navigationItem.leftBarButtonItem = .makeCloseItem(target: self, action: #selector(cancelTapped))
 
         setupCollectionView()
         setupBottomBar()

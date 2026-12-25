@@ -1,4 +1,4 @@
-platform :ios, '14.0'
+platform :ios, '15.6'
 
 target 'Slidesh' do
   use_frameworks!
@@ -12,11 +12,11 @@ target 'Slidesh' do
 
 end
 
-# 强制所有 pod target 使用 iOS 14.0，并修复 Info.plist 缺少版本号的问题
+# 强制所有 pod target 使用 iOS 15.6（与主工程保持一致，满足 Xcode 27 最低 15.0 要求），并修复 Info.plist 缺少版本号的问题
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '14.0'
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.6'
       # 修复 GENERATE_INFOPLIST_FILE=YES 时自动生成 plist 缺少版本号（ITMS-90057）
       config.build_settings['MARKETING_VERSION'] = '1.0'
       config.build_settings['CURRENT_PROJECT_VERSION'] = '1'

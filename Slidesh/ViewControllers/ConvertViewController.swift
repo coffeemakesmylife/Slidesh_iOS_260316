@@ -136,16 +136,17 @@ class ConvertViewController: UIViewController {
         view.backgroundColor = .appBackgroundPrimary
         addMeshGradientBackground()
 
-        // 右上角：转换记录入口
-        let historyBtn = UIBarButtonItem(
-            image: UIImage(systemName: "clock.arrow.circlepath"),
-            style: .plain,
+        // 右上角：转换记录入口（iOS 26+ 自动获得原生 Liquid Glass 圆形底座）
+        navigationItem.rightBarButtonItem = .makeGlassIconItem(
+            systemName: "clock.arrow.circlepath",
+            accessibilityLabel: NSLocalizedString("转换记录", comment: ""),
             target: self,
-            action: #selector(openHistory))
-        navigationItem.rightBarButtonItem = historyBtn
+            action: #selector(openHistory)
+        )
 
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
         collectionView.backgroundColor = .clear
+        collectionView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 24, right: 0)
         collectionView.delegate = self
         collectionView.register(FeaturedCell.self,  forCellWithReuseIdentifier: FeaturedCell.reuseID)
         collectionView.register(ToolCell.self,       forCellWithReuseIdentifier: ToolCell.reuseID)
@@ -254,7 +255,7 @@ extension ConvertViewController: UICollectionViewDelegate {
             guard canUse else {
                 let premiumVC = PremiumViewController()
                 premiumVC.onPurchased = { [weak self] in self?.startConvertFlow(for: item) }
-                let nav = UINavigationController(rootViewController: premiumVC)
+                let nav = CustomNavigationController(rootViewController: premiumVC)
                 nav.modalPresentationStyle = .fullScreen
                 self.present(nav, animated: true)
                 return
@@ -270,15 +271,13 @@ extension ConvertViewController: UICollectionViewDelegate {
             pendingFormat = nil
             openDocumentPicker(for: item)
         } else {
-            // 有格式选项：先弹格式选择面板
-            let sheet = FormatPickerSheet(formats: item.formatOptions)
-            sheet.onSelect = { [weak self] format in
+            // 有格式选项：使用原生 Liquid Glass Sheet 弹出格式选择器
+            FormatPickerSheet.present(from: self, formats: item.formatOptions) { [weak self] format in
                 guard let self else { return }
                 self.pendingTool   = item
                 self.pendingFormat = format
                 self.openDocumentPicker(for: item)
             }
-            present(sheet, animated: false)
         }
     }
 
@@ -522,7 +521,7 @@ final class ToolCell: UICollectionViewCell {
     }
 
     private func updateBorderColor() {
-        contentView.layer.borderColor = UIColor.appCardBorder.cgColor
+        contentView.layer.borderColor = UIColor.appCardBorder.resolvedColor(with: traitCollection).cgColor
     }
 }
 

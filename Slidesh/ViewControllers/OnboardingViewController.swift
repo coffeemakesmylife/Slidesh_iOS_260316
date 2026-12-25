@@ -521,9 +521,7 @@ class OnboardingViewController: UIViewController {
     
     private func navigateToMain() {
         guard let window = view.window else { return }
-        UIView.transition(with: window, duration: 0.35, options: .transitionCrossDissolve) {
-            window.rootViewController = CustomTabBarController()
-        }
+        window.setRootViewControllerSmoothly(CustomTabBarController(), duration: 0.3)
     }
     
     private func showAlert(title: String, message: String) {

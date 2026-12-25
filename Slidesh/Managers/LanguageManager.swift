@@ -122,16 +122,13 @@ final class LanguageManager {
 
     /// 重建根界面使切换即时生效（保留当前所选 Tab）
     private func rebuildRootInterface() {
-        guard let window = (UIApplication.shared.delegate as? AppDelegate)?.window else { return }
-        let keepIndex = (window.rootViewController as? CustomTabBarController)?.selectedIndex ?? 0
+        guard let window = UIApplication.shared.activeKeyWindow else { return }
+        let keepIndex = (window.rootViewController as? CustomTabBarController)?.currentTabIndex ?? 0
 
         let root = CustomTabBarController()
-        root.loadViewIfNeeded()   // 强制加载，确保 viewControllers 就绪后设置 selectedIndex 生效
-        root.selectedIndex = keepIndex
-
-        UIView.transition(with: window, duration: 0.25, options: .transitionCrossDissolve) {
-            window.rootViewController = root
-        }
+        root.loadViewIfNeeded()
+        root.selectTab(at: keepIndex)
+        window.setRootViewControllerSmoothly(root, duration: 0.25)
     }
 }
 
