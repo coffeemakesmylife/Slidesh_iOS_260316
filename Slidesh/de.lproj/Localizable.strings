@@ -380,3 +380,11 @@
 "重置" = "Zurücksetzen";
 "切换视图" = "Ansicht wechseln";
 "模板预览" = "Vorlagenvorschau";
+
+/* Params Studio */
+"输出语言" = "Ausgabesprache";
+"内容定位" = "Kontext & Zielgruppe";
+"展开全部" = "Alle anzeigen";
+"收起" = "Einklappen";
+"自定义场景（如：新品发布会）" = "Benutzerdefinierte Szene";
+"自定义受众（如：产品经理）" = "Benutzerdefinierte Zielgruppe";

@@ -380,3 +380,11 @@
 "重置" = "Reset";
 "切换视图" = "Switch View";
 "模板预览" = "Template Preview";
+
+/* Params Studio */
+"输出语言" = "Output Language";
+"内容定位" = "Focus & Audience";
+"展开全部" = "Show All";
+"收起" = "Collapse";
+"自定义场景（如：新品发布会）" = "Custom scene (e.g. Product Launch)";
+"自定义受众（如：产品经理）" = "Custom audience (e.g. Product Managers)";
