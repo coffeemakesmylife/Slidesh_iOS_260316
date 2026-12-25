@@ -4,9 +4,9 @@
 //
 //  创意参数设置工作台（Slide Recipe Studio）：
 //  1. 实时配方摘要条：一眼确认当前篇幅 / 语言 / 场景 / 受众
-//  2. 篇幅长度：横向 3 列可视化幻灯片叠层卡片，空间紧凑直观
-//  3. 输出语言：单行原生 iOS 26 Liquid Glass UIMenu 下拉菜单，告别 12 格按钮墙
-//  4. 内容定位：原生 UISegmentedControl 切换「场景 / 受众」+ 自适应流式标签云（精选折叠/展开）+ 快捷自定义输入
+//  2. 篇幅长度：横向 3 列可视化幻灯片叠层卡片
+//  3. 输出语言：单行原生 iOS 26 Liquid Glass UIMenu 下拉菜单
+//  4. 内容定位：双行横向流式胶囊条（场景 / 受众同时可见，带边缘渐隐与弹簧滑动高亮，支持一键自定义）
 //
 
 import UIKit
@@ -93,22 +93,13 @@ class ParamsPickerViewController: UIViewController {
     private var selection: Selection
     private var didDeliverResult = false
 
-    // MARK: - UI 状态
-
-    /// 内容定位当前激活的页签：0 = 场景，1 = 受众
-    private var activeContextTab = 0
-    /// 场景/受众标签云展开状态（默认折叠仅显示前 3 行，保持界面清爽）
-    private var isScenesExpanded    = false
-    private var isAudiencesExpanded = false
-    private let collapsedMaxRows    = 3
-
     // MARK: - 子视图
 
-    private let scrollView       = UIScrollView()
-    private let mainStack        = UIStackView()
+    private let scrollView = UIScrollView()
+    private let mainStack  = UIStackView()
 
     // 1. 实时配方摘要条
-    private let summaryLabel     = UILabel()
+    private let summaryLabel = UILabel()
 
     // 2. 篇幅 3 列可视化卡片
     private var lengthCards: [LengthDeckCard] = []
@@ -117,12 +108,9 @@ class ParamsPickerViewController: UIViewController {
     private let languageMenuButton = UIButton(type: .system)
     private let languageValueLabel = UILabel()
 
-    // 4. 内容定位（场景 / 受众）分段工作台
-    private let contextSegmented  = UISegmentedControl()
-    private let contextBadgeLabel = UILabel()
-    private let tagCloudView      = FlowTagCloudView()
-    private let expandControl     = ExpandToggleControl()
-    private let customTextField   = UITextField()
+    // 4. 场景 & 受众双行横向流式胶囊条
+    private var sceneRowView:    HorizontalContextRowView!
+    private var audienceRowView: HorizontalContextRowView!
 
     // MARK: - Init
 
@@ -140,7 +128,7 @@ class ParamsPickerViewController: UIViewController {
         configureNativeSheetBackground(fallback: .systemGroupedBackground)
         setupNavigationBar()
         buildLayout()
-        syncAllUI(animated: false)
+        syncAllUI()
         setupKeyboardObservers()
     }
 
@@ -193,7 +181,7 @@ class ParamsPickerViewController: UIViewController {
         mainStack.addArrangedSubview(buildSummaryBanner())
         mainStack.addArrangedSubview(buildLengthSection())
         mainStack.addArrangedSubview(buildLanguageSection())
-        mainStack.addArrangedSubview(buildContextStudioSection())
+        mainStack.addArrangedSubview(buildContextStripSection())
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -288,7 +276,6 @@ class ParamsPickerViewController: UIViewController {
         card.clipsToBounds      = true
         card.translatesAutoresizingMaskIntoConstraints = false
 
-        // 左侧圆角地球徽标
         let badge = UIView()
         badge.backgroundColor    = .appPrimarySubtle
         badge.layer.cornerRadius = 12
@@ -322,7 +309,6 @@ class ParamsPickerViewController: UIViewController {
         chevron.isUserInteractionEnabled = false
         chevron.translatesAutoresizingMaskIntoConstraints = false
 
-        // 覆盖整张卡片的透明原生菜单按钮，点击直接唤起 iOS 26 原生 Liquid Glass UIMenu
         languageMenuButton.showsMenuAsPrimaryAction = true
         languageMenuButton.backgroundColor = .clear
         languageMenuButton.translatesAutoresizingMaskIntoConstraints = false
@@ -385,154 +371,127 @@ class ParamsPickerViewController: UIViewController {
         rebuildLanguageMenu()
     }
 
-    // MARK: - 4. 内容定位：场景 / 受众 分段流式工作台
+    // MARK: - 4. 内容定位：双行横向流式胶囊条（一屏同时可见场景与受众，零切换抖动）
 
-    private func buildContextStudioSection() -> UIView {
+    private func buildContextStripSection() -> UIView {
         let wrapper = UIStackView()
         wrapper.axis    = .vertical
         wrapper.spacing = 10
 
-        // 标题行 + 右侧当前维度选中微标
-        let headerRow = UIStackView()
-        headerRow.axis      = .horizontal
-        headerRow.alignment = .center
+        wrapper.addArrangedSubview(makeSectionHeader(NSLocalizedString("内容定位", comment: "")))
 
-        let headerLabel = makeSectionHeader(NSLocalizedString("内容定位", comment: ""))
-        contextBadgeLabel.font          = .systemFont(ofSize: 12.5, weight: .semibold)
-        contextBadgeLabel.textColor     = .appPrimary
-        contextBadgeLabel.textAlignment = .right
-        contextBadgeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        // 统一双层圆角卡片：上层场景横滑胶囊、下层受众横滑胶囊
+        let card = UIView()
+        card.backgroundColor    = .secondarySystemGroupedBackground
+        card.layer.cornerRadius = 20
+        card.clipsToBounds      = true
+        card.translatesAutoresizingMaskIntoConstraints = false
 
-        headerRow.addArrangedSubview(headerLabel)
-        headerRow.addArrangedSubview(contextBadgeLabel)
-        wrapper.addArrangedSubview(headerRow)
-
-        // 工作台大卡片
-        let studioCard = UIView()
-        studioCard.backgroundColor    = .secondarySystemGroupedBackground
-        studioCard.layer.cornerRadius = 20
-        studioCard.translatesAutoresizingMaskIntoConstraints = false
-
-        // 顶部原生 UISegmentedControl（iOS 26+ 自带 Liquid Glass 滑动胶囊）
-        contextSegmented.insertSegment(withTitle: NSLocalizedString("场景", comment: ""), at: 0, animated: false)
-        contextSegmented.insertSegment(withTitle: NSLocalizedString("受众", comment: ""), at: 1, animated: false)
-        contextSegmented.selectedSegmentIndex = activeContextTab
-        contextSegmented.addTarget(self, action: #selector(contextTabChanged(_:)), for: .valueChanged)
-        contextSegmented.translatesAutoresizingMaskIntoConstraints = false
-
-        // 自适应宽度流式标签云（支持预排版裁剪展开，零左上角飞入抖动）
-        tagCloudView.translatesAutoresizingMaskIntoConstraints = false
-        tagCloudView.onSelect = { [weak self] index in
-            self?.handleTagSelected(index)
+        let sceneItems = Self.scenes
+        let isCustomScene = selection.sceneIndex >= sceneItems.count
+        sceneRowView = HorizontalContextRowView(
+            title: NSLocalizedString("场景", comment: ""),
+            symbolName: "rectangle.stack.fill",
+            accentColor: .appPrimary,
+            items: sceneItems,
+            selectedIndex: isCustomScene ? nil : selection.sceneIndex,
+            customPlaceholder: NSLocalizedString("自定义场景（如：新品发布会）", comment: ""),
+            initialCustomText: isCustomScene ? selection.customScene : ""
+        )
+        sceneRowView.onSelectIndex = { [weak self] idx in
+            guard let self else { return }
+            self.view.endEditing(true)
+            self.selection.sceneIndex = idx
+            self.updateSummaryBanner(animated: true)
+        }
+        sceneRowView.onCustomTextChanged = { [weak self] text in
+            guard let self else { return }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.selection.customScene = trimmed
+            self.selection.sceneIndex  = trimmed.isEmpty ? 0 : Self.scenes.count
+            self.updateSummaryBanner(animated: false)
+        }
+        sceneRowView.onRequestLayoutAnimation = { [weak self] in
+            self?.animateLayoutChange()
         }
 
-        // 展开/收起切换控件（文字无重影，箭头平滑 180° 旋转）
-        expandControl.addTarget(self, action: #selector(toggleExpandTags), for: .touchUpInside)
-        expandControl.translatesAutoresizingMaskIntoConstraints = false
+        let divider = UIView()
+        divider.backgroundColor = .appSeparator
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        divider.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
 
-        // 内嵌快捷自定义输入行（随时直接输入，无需先找“自定义”格子）
-        let customContainer = UIView()
-        customContainer.backgroundColor    = .tertiarySystemGroupedBackground
-        customContainer.layer.cornerRadius = 13
-        customContainer.translatesAutoresizingMaskIntoConstraints = false
+        let audienceItems = Self.audiences
+        let isCustomAudience = selection.audienceIndex >= audienceItems.count
+        audienceRowView = HorizontalContextRowView(
+            title: NSLocalizedString("受众", comment: ""),
+            symbolName: "person.2.fill",
+            accentColor: UIColor(red: 0.35, green: 0.48, blue: 0.92, alpha: 1),
+            items: audienceItems,
+            selectedIndex: isCustomAudience ? nil : selection.audienceIndex,
+            customPlaceholder: NSLocalizedString("自定义受众（如：产品经理）", comment: ""),
+            initialCustomText: isCustomAudience ? selection.customAudience : ""
+        )
+        audienceRowView.onSelectIndex = { [weak self] idx in
+            guard let self else { return }
+            self.view.endEditing(true)
+            self.selection.audienceIndex = idx
+            self.updateSummaryBanner(animated: true)
+        }
+        audienceRowView.onCustomTextChanged = { [weak self] text in
+            guard let self else { return }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.selection.customAudience = trimmed
+            self.selection.audienceIndex  = trimmed.isEmpty ? 0 : Self.audiences.count
+            self.updateSummaryBanner(animated: false)
+        }
+        audienceRowView.onRequestLayoutAnimation = { [weak self] in
+            self?.animateLayoutChange()
+        }
 
-        let editCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        let editIcon = UIImageView(image: UIImage(systemName: "pencil.line", withConfiguration: editCfg))
-        editIcon.tintColor   = .appTextTertiary
-        editIcon.contentMode = .scaleAspectFit
-        editIcon.setContentHuggingPriority(.required, for: .horizontal)
-        editIcon.translatesAutoresizingMaskIntoConstraints = false
-
-        customTextField.font          = .systemFont(ofSize: 14)
-        customTextField.textColor     = .appTextPrimary
-        customTextField.returnKeyType = .done
-        customTextField.clearButtonMode = .whileEditing
-        customTextField.delegate      = self
-        customTextField.addTarget(self, action: #selector(customTextChanged(_:)), for: .editingChanged)
-        customTextField.translatesAutoresizingMaskIntoConstraints = false
-
-        customContainer.addSubview(editIcon)
-        customContainer.addSubview(customTextField)
-
+        let dividerWrapper = UIView()
+        dividerWrapper.addSubview(divider)
         NSLayoutConstraint.activate([
-            customContainer.heightAnchor.constraint(equalToConstant: 44),
-            editIcon.leadingAnchor.constraint(equalTo: customContainer.leadingAnchor, constant: 12),
-            editIcon.centerYAnchor.constraint(equalTo: customContainer.centerYAnchor),
-            customTextField.leadingAnchor.constraint(equalTo: editIcon.trailingAnchor, constant: 8),
-            customTextField.trailingAnchor.constraint(equalTo: customContainer.trailingAnchor, constant: -10),
-            customTextField.topAnchor.constraint(equalTo: customContainer.topAnchor),
-            customTextField.bottomAnchor.constraint(equalTo: customContainer.bottomAnchor),
+            divider.topAnchor.constraint(equalTo: dividerWrapper.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: dividerWrapper.bottomAnchor),
+            divider.leadingAnchor.constraint(equalTo: dividerWrapper.leadingAnchor, constant: 16),
+            divider.trailingAnchor.constraint(equalTo: dividerWrapper.trailingAnchor, constant: -16),
         ])
 
-        let innerStack = UIStackView(arrangedSubviews: [contextSegmented, tagCloudView, expandControl, customContainer])
-        innerStack.axis      = .vertical
-        innerStack.spacing   = 14
-        innerStack.alignment = .fill
-        innerStack.setCustomSpacing(6, after: tagCloudView)
-        innerStack.translatesAutoresizingMaskIntoConstraints = false
-        studioCard.addSubview(innerStack)
+        let cardStack = UIStackView(arrangedSubviews: [sceneRowView, dividerWrapper, audienceRowView])
+        cardStack.axis      = .vertical
+        cardStack.spacing   = 0
+        cardStack.alignment = .fill
+        cardStack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(cardStack)
 
         NSLayoutConstraint.activate([
-            innerStack.topAnchor.constraint(equalTo: studioCard.topAnchor, constant: 14),
-            innerStack.bottomAnchor.constraint(equalTo: studioCard.bottomAnchor, constant: -14),
-            innerStack.leadingAnchor.constraint(equalTo: studioCard.leadingAnchor, constant: 14),
-            innerStack.trailingAnchor.constraint(equalTo: studioCard.trailingAnchor, constant: -14),
+            cardStack.topAnchor.constraint(equalTo: card.topAnchor, constant: 4),
+            cardStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4),
+            cardStack.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            cardStack.trailingAnchor.constraint(equalTo: card.trailingAnchor),
         ])
 
-        wrapper.addArrangedSubview(studioCard)
+        wrapper.addArrangedSubview(card)
         return wrapper
     }
 
-    @objc private func contextTabChanged(_ sender: UISegmentedControl) {
-        Haptics.selection()
-        view.endEditing(true)
-        activeContextTab = sender.selectedSegmentIndex
-        syncContextStudio(tabSwitched: true, animated: true)
-    }
-
-    @objc private func toggleExpandTags() {
-        Haptics.lightImpact()
-        if activeContextTab == 0 {
-            isScenesExpanded.toggle()
-        } else {
-            isAudiencesExpanded.toggle()
+    private func animateLayoutChange() {
+        UIView.animate(
+            withDuration: 0.28,
+            delay: 0,
+            usingSpringWithDamping: 0.88,
+            initialSpringVelocity: 0.2,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.view.layoutIfNeeded()
         }
-        syncContextStudio(tabSwitched: false, animated: true)
-    }
-
-    private func handleTagSelected(_ index: Int) {
-        Haptics.selection()
-        view.endEditing(true)
-        if activeContextTab == 0 {
-            selection.sceneIndex = index
-            customTextField.text = ""
-        } else {
-            selection.audienceIndex = index
-            customTextField.text = ""
-        }
-        syncContextSelectionHighlightOnly()
-        updateSummaryBanner(animated: true)
-    }
-
-    @objc private func customTextChanged(_ tf: UITextField) {
-        let trimmed = (tf.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if activeContextTab == 0 {
-            selection.customScene = trimmed
-            selection.sceneIndex  = trimmed.isEmpty ? 0 : Self.scenes.count
-        } else {
-            selection.customAudience = trimmed
-            selection.audienceIndex  = trimmed.isEmpty ? 0 : Self.audiences.count
-        }
-        syncContextSelectionHighlightOnly()
-        updateSummaryBanner(animated: false)
     }
 
     // MARK: - 状态同步
 
-    private func syncAllUI(animated: Bool) {
-        syncLengthCards(animated: animated)
+    private func syncAllUI() {
+        syncLengthCards(animated: false)
         syncLanguageUI()
-        syncContextStudio(tabSwitched: true, animated: false)
         updateSummaryBanner(animated: false)
     }
 
@@ -542,99 +501,13 @@ class ParamsPickerViewController: UIViewController {
         }
     }
 
-    private func syncContextStudio(tabSwitched: Bool, animated: Bool) {
-        let isScene  = (activeContextTab == 0)
-        let allItems = isScene ? Self.scenes : Self.audiences
-        let curIndex = isScene ? selection.sceneIndex : selection.audienceIndex
-        let isCustom = curIndex >= allItems.count
-        var expanded = isScene ? isScenesExpanded : isAudiencesExpanded
-
-        let selectedInCloud: Int? = isCustom ? nil : curIndex
-
-        if tabSwitched {
-            // 先确保已有精确宽度，避免新建标签从 (0, 0) 飞入
-            view.layoutIfNeeded()
-
-            // 无动画完成全部标签的最终坐标排布
-            UIView.performWithoutAnimation {
-                tagCloudView.loadItems(
-                    allItems,
-                    selectedIndex: selectedInCloud,
-                    collapsedMaxRows: collapsedMaxRows
-                )
-                // 若当前已选项位于折叠区外，自动展开
-                if let sel = selectedInCloud, !expanded, tagCloudView.isItemHiddenWhenCollapsed(at: sel) {
-                    expanded = true
-                    if isScene { isScenesExpanded = true } else { isAudiencesExpanded = true }
-                }
-                if animated {
-                    tagCloudView.alpha = 0
-                }
-            }
-        }
-
-        // 更新目标高度（抽屉式展开/收起或跨 Tab 高度平滑过渡）
-        tagCloudView.setExpanded(expanded, animated: animated)
-
-        // 同步展开/收起按钮
-        let canCollapse = tagCloudView.canCollapse
-        expandControl.isHidden = !canCollapse
-        if canCollapse {
-            let titleText = expanded
-                ? NSLocalizedString("收起", comment: "")
-                : "\(NSLocalizedString("展开全部", comment: "")) (\(allItems.count))"
-            expandControl.configure(title: titleText, expanded: expanded, animated: animated)
-        }
-
-        // 自定义输入框同步
-        customTextField.placeholder = isScene
-            ? NSLocalizedString("自定义场景（如：新品发布会）", comment: "")
-            : NSLocalizedString("自定义受众（如：产品经理）", comment: "")
-        customTextField.text = isCustom ? (isScene ? selection.customScene : selection.customAudience) : ""
-
-        syncContextBadge()
-
-        if animated {
-            UIView.animate(
-                withDuration: 0.30,
-                delay: 0,
-                usingSpringWithDamping: 0.88,
-                initialSpringVelocity: 0.2,
-                options: [.allowUserInteraction, .beginFromCurrentState]
-            ) {
-                self.view.layoutIfNeeded()
-                if tabSwitched {
-                    self.tagCloudView.alpha = 1
-                }
-            }
-        } else {
-            tagCloudView.alpha = 1
-            view.layoutIfNeeded()
-        }
-    }
-
-    private func syncContextSelectionHighlightOnly() {
-        let isScene  = (activeContextTab == 0)
-        let allItems = isScene ? Self.scenes : Self.audiences
-        let curIndex = isScene ? selection.sceneIndex : selection.audienceIndex
-        let selectedInCloud: Int? = curIndex < allItems.count ? curIndex : nil
-        tagCloudView.updateSelectedIndex(selectedInCloud)
-        syncContextBadge()
-    }
-
-    private func syncContextBadge() {
-        let sceneText = selection.scene.isEmpty ? Self.scenes[0] : selection.scene
-        let audText   = selection.audience.isEmpty ? Self.audiences[0] : selection.audience
-        contextBadgeLabel.text = "\(sceneText) · \(audText)"
-    }
-
     private func updateSummaryBanner(animated: Bool) {
         let sceneText = selection.scene.isEmpty ? Self.scenes[0] : selection.scene
         let audText   = selection.audience.isEmpty ? Self.audiences[0] : selection.audience
         let text = "\(selection.length.display) \(selection.length.detail)  ·  \(selection.language.display)  ·  \(sceneText)  ·  \(audText)"
 
         if animated {
-            UIView.transition(with: summaryLabel, duration: 0.2, options: .transitionCrossDissolve) {
+            UIView.transition(with: summaryLabel, duration: 0.18, options: .transitionCrossDissolve) {
                 self.summaryLabel.text = text
             }
         } else {
@@ -678,8 +551,8 @@ class ParamsPickerViewController: UIViewController {
         scrollView.contentInset.bottom = kbHeight + 12
         scrollView.verticalScrollIndicatorInsets.bottom = kbHeight + 12
 
-        if customTextField.isFirstResponder {
-            let tfRect = scrollView.convert(customTextField.bounds, from: customTextField)
+        if let activeTF = [sceneRowView.customField, audienceRowView.customField].first(where: { $0.isFirstResponder }) {
+            let tfRect = scrollView.convert(activeTF.bounds, from: activeTF)
             UIView.animate(withDuration: duration, delay: 0,
                            options: UIView.AnimationOptions(rawValue: curve << 16)) {
                 self.scrollView.scrollRectToVisible(tfRect.insetBy(dx: 0, dy: -16), animated: false)
@@ -714,22 +587,13 @@ class ParamsPickerViewController: UIViewController {
     }
 }
 
-// MARK: - UITextFieldDelegate
-
-extension ParamsPickerViewController: UITextFieldDelegate {
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        textField.resignFirstResponder()
-        return true
-    }
-}
-
 // MARK: - LengthDeckCard（横向 3 列可视化幻灯片堆叠卡片）
 
 private final class LengthDeckCard: UIControl {
 
-    private let stackIconView = SlideStackVisualView()
-    private let titleLabel    = UILabel()
-    private let detailLabel   = UILabel()
+    private let stackIconView  = SlideStackVisualView()
+    private let titleLabel     = UILabel()
+    private let detailLabel    = UILabel()
     private var isCardSelected = false
 
     init(title: String, detail: String, stackCount: Int) {
@@ -854,7 +718,6 @@ private final class SlideStackVisualView: UIView {
         let originX = (rect.width - totalW) / 2
         let originY = (rect.height - totalH) / 2
 
-        // 从底层到顶层依次绘制叠层，顶层最实、底层半透
         for i in (0..<count).reversed() {
             let x = originX + CGFloat(i) * stepX
             let y = originY + CGFloat(i) * stepY
@@ -868,212 +731,382 @@ private final class SlideStackVisualView: UIView {
     }
 }
 
-// MARK: - ExpandToggleControl（无文字重影 + 180° 丝滑旋转箭头）
+// MARK: - HorizontalContextRowView（单维度：标题 + 快捷自定义按钮 + 横向边缘渐隐流式胶囊条）
 
-private final class ExpandToggleControl: UIControl {
+private final class HorizontalContextRowView: UIView, UIScrollViewDelegate, UITextFieldDelegate {
 
-    private let titleLabel  = UILabel()
-    private let chevronView = UIImageView()
+    var onSelectIndex: ((Int) -> Void)?
+    var onCustomTextChanged: ((String) -> Void)?
+    var onRequestLayoutAnimation: (() -> Void)?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        setup()
+    let customField = UITextField()
+
+    private let items: [String]
+    private var selectedIndex: Int?
+    private var isCustomMode = false
+
+    private let customToggleBtn = UIButton(type: .system)
+    private let fadeMaskContainer = UIView()
+    private let fadeMaskLayer     = CAGradientLayer()
+    private let scrollView        = UIScrollView()
+    private let trackView         = UIView()
+    private let slidingPill       = UIView()
+    private var pillButtons: [StripPillButton] = []
+
+    private let customInputWrapper = UIView()
+    private var customInputHeightConstraint: NSLayoutConstraint!
+    private var customInputTopConstraint: NSLayoutConstraint!
+    private var didInitialScrollToSelection = false
+
+    init(
+        title: String,
+        symbolName: String,
+        accentColor: UIColor,
+        items: [String],
+        selectedIndex: Int?,
+        customPlaceholder: String,
+        initialCustomText: String
+    ) {
+        self.items = items
+        self.selectedIndex = selectedIndex
+        self.isCustomMode = !initialCustomText.isEmpty || selectedIndex == nil
+        super.init(frame: .zero)
+        setup(
+            title: title,
+            symbolName: symbolName,
+            accentColor: accentColor,
+            customPlaceholder: customPlaceholder,
+            initialCustomText: initialCustomText
+        )
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private func setup() {
-        titleLabel.font      = .systemFont(ofSize: 13, weight: .medium)
-        titleLabel.textColor = .appPrimary
-        titleLabel.isUserInteractionEnabled = false
+    private func setup(
+        title: String,
+        symbolName: String,
+        accentColor: UIColor,
+        customPlaceholder: String,
+        initialCustomText: String
+    ) {
+        translatesAutoresizingMaskIntoConstraints = false
 
-        let cfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-        chevronView.image       = UIImage(systemName: "chevron.down", withConfiguration: cfg)
-        chevronView.tintColor   = .appPrimary
-        chevronView.contentMode = .scaleAspectFit
-        chevronView.isUserInteractionEnabled = false
+        // 1. 顶部标题行（微图标 + 维度标题 + 右侧「✎ 自定义」微按钮）
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        let iconView = UIImageView(image: UIImage(systemName: symbolName, withConfiguration: iconCfg))
+        iconView.tintColor   = accentColor
+        iconView.contentMode = .scaleAspectFit
+        iconView.translatesAutoresizingMaskIntoConstraints = false
 
-        let stack = UIStackView(arrangedSubviews: [titleLabel, chevronView])
+        let titleLabel = UILabel()
+        titleLabel.text      = title
+        titleLabel.font      = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.textColor = .appTextPrimary
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        var customBtnCfg = UIButton.Configuration.plain()
+        customBtnCfg.image = UIImage(
+            systemName: "pencil",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
+        )
+        customBtnCfg.imagePadding = 4
+        customBtnCfg.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
+        customBtnCfg.cornerStyle = .capsule
+        customToggleBtn.configuration = customBtnCfg
+        customToggleBtn.addTarget(self, action: #selector(customToggleTapped), for: .touchUpInside)
+        customToggleBtn.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(iconView)
+        addSubview(titleLabel)
+        addSubview(customToggleBtn)
+
+        // 2. 横向滚动胶囊条 + 边缘渐隐遮罩容器
+        fadeMaskContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(fadeMaskContainer)
+
+        fadeMaskLayer.colors = [
+            UIColor.black.cgColor,
+            UIColor.black.cgColor,
+            UIColor.black.cgColor,
+            UIColor.clear.cgColor,
+        ]
+        fadeMaskLayer.locations  = [0.0, 0.0, 0.88, 1.0]
+        fadeMaskLayer.startPoint = CGPoint(x: 0, y: 0.5)
+        fadeMaskLayer.endPoint   = CGPoint(x: 1, y: 0.5)
+        fadeMaskContainer.layer.mask = fadeMaskLayer
+
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.delegate = self
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        fadeMaskContainer.addSubview(scrollView)
+
+        trackView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(trackView)
+
+        // 弹簧滑动高亮胶囊（位于所有胶囊文字下方）
+        slidingPill.backgroundColor    = .appPrimary
+        slidingPill.layer.cornerRadius = 17
+        slidingPill.isUserInteractionEnabled = false
+        trackView.addSubview(slidingPill)
+
+        let stack = UIStackView()
         stack.axis      = .horizontal
-        stack.spacing   = 4
+        stack.spacing   = 8
         stack.alignment = .center
-        stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        trackView.addSubview(stack)
+
+        // 一次性静态构建全部胶囊，永不重建
+        for (idx, text) in items.enumerated() {
+            let btn = StripPillButton(title: text)
+            btn.tag = idx
+            btn.addTarget(self, action: #selector(pillTapped(_:)), for: .touchUpInside)
+            stack.addArrangedSubview(btn)
+            pillButtons.append(btn)
+        }
+
+        // 3. 按需展开的自定义输入框容器（始终预排版，仅动画高度 0 ↔ 42）
+        customInputWrapper.clipsToBounds = true
+        customInputWrapper.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(customInputWrapper)
+
+        let fieldBg = UIView()
+        fieldBg.backgroundColor    = .tertiarySystemGroupedBackground
+        fieldBg.layer.cornerRadius = 12
+        fieldBg.translatesAutoresizingMaskIntoConstraints = false
+        customInputWrapper.addSubview(fieldBg)
+
+        customField.placeholder     = customPlaceholder
+        customField.text            = initialCustomText
+        customField.font            = .systemFont(ofSize: 14)
+        customField.textColor       = .appTextPrimary
+        customField.returnKeyType   = .done
+        customField.clearButtonMode = .whileEditing
+        customField.delegate        = self
+        customField.addTarget(self, action: #selector(customEditingChanged), for: .editingChanged)
+        customField.translatesAutoresizingMaskIntoConstraints = false
+        fieldBg.addSubview(customField)
+
+        customInputHeightConstraint = customInputWrapper.heightAnchor.constraint(equalToConstant: isCustomMode ? 42 : 0)
+        customInputTopConstraint    = customInputWrapper.topAnchor.constraint(equalTo: fadeMaskContainer.bottomAnchor, constant: isCustomMode ? 10 : 0)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 30),
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.topAnchor.constraint(equalTo: topAnchor, constant: 14),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+
+            titleLabel.centerYAnchor.constraint(equalTo: iconView.centerYAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 7),
+
+            customToggleBtn.centerYAnchor.constraint(equalTo: iconView.centerYAnchor),
+            customToggleBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+
+            fadeMaskContainer.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 10),
+            fadeMaskContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            fadeMaskContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            fadeMaskContainer.heightAnchor.constraint(equalToConstant: 36),
+
+            scrollView.topAnchor.constraint(equalTo: fadeMaskContainer.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: fadeMaskContainer.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: fadeMaskContainer.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: fadeMaskContainer.trailingAnchor),
+
+            trackView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            trackView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            trackView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            trackView.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            trackView.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
+
+            stack.topAnchor.constraint(equalTo: trackView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: trackView.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: trackView.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: trackView.trailingAnchor, constant: -24),
+
+            customInputTopConstraint,
+            customInputWrapper.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            customInputWrapper.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            customInputHeightConstraint,
+            customInputWrapper.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+
+            fieldBg.topAnchor.constraint(equalTo: customInputWrapper.topAnchor),
+            fieldBg.leadingAnchor.constraint(equalTo: customInputWrapper.leadingAnchor),
+            fieldBg.trailingAnchor.constraint(equalTo: customInputWrapper.trailingAnchor),
+            fieldBg.heightAnchor.constraint(equalToConstant: 42),
+
+            customField.topAnchor.constraint(equalTo: fieldBg.topAnchor),
+            customField.bottomAnchor.constraint(equalTo: fieldBg.bottomAnchor),
+            customField.leadingAnchor.constraint(equalTo: fieldBg.leadingAnchor, constant: 12),
+            customField.trailingAnchor.constraint(equalTo: fieldBg.trailingAnchor, constant: -10),
         ])
-    }
 
-    func configure(title: String, expanded: Bool, animated: Bool) {
-        // 文本在无动画块中即时更新，杜绝交叉淡入重影
-        UIView.performWithoutAnimation {
-            self.titleLabel.text = title
-            self.layoutIfNeeded()
-        }
-        let targetTransform = expanded ? CGAffineTransform(rotationAngle: .pi) : .identity
-        if animated {
-            UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseInOut]) {
-                self.chevronView.transform = targetTransform
-            }
-        } else {
-            chevronView.transform = targetTransform
-        }
-    }
-
-    override var isHighlighted: Bool {
-        didSet {
-            UIView.animate(withDuration: 0.1) {
-                self.alpha = self.isHighlighted ? 0.55 : 1.0
-            }
-        }
-    }
-}
-
-// MARK: - FlowTagCloudView（预排版 + 抽屉式裁剪展开，杜绝标签从左上角飞入）
-
-private final class FlowTagCloudView: UIView {
-
-    var onSelect: ((Int) -> Void)?
-
-    private var buttons: [TagPillButton] = []
-    private var buttonRows: [Int] = []
-    private var selectedIndex: Int?
-    private var collapsedMaxRows: Int = 3
-    private var isExpanded: Bool = false
-    private var lastLaidOutWidth: CGFloat = 0
-
-    private var collapsedHeight: CGFloat = 0
-    private var expandedHeight:  CGFloat = 0
-    private(set) var canCollapse: Bool   = false
-
-    private lazy var heightConstraint: NSLayoutConstraint = {
-        let c = heightAnchor.constraint(equalToConstant: 0)
-        c.priority = .defaultHigh
-        return c
-    }()
-
-    private let horizontalSpacing: CGFloat = 8
-    private let verticalSpacing:   CGFloat = 8
-    private let pillHeight:        CGFloat = 34
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        clipsToBounds = true
-        heightConstraint.isActive = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// 一次性加载完整标签并在无动画下排好所有标签的最终位置
-    func loadItems(_ items: [String], selectedIndex: Int?, collapsedMaxRows: Int) {
-        self.selectedIndex    = selectedIndex
-        self.collapsedMaxRows = collapsedMaxRows
-        buttons.forEach { $0.removeFromSuperview() }
-        buttons.removeAll()
-        buttonRows.removeAll()
-
-        for (idx, title) in items.enumerated() {
-            let btn = TagPillButton(title: title)
-            btn.tag = idx
-            btn.setSelected(idx == selectedIndex)
-            btn.addTarget(self, action: #selector(tagTapped(_:)), for: .touchUpInside)
-            addSubview(btn)
-            buttons.append(btn)
-        }
-
-        lastLaidOutWidth = 0
-        recomputeLayout(forWidth: effectiveWidth())
-    }
-
-    /// 切换展开/收起：所有标签原地不动，仅更新高度约束与折叠行透明度
-    func setExpanded(_ expanded: Bool, animated: Bool) {
-        isExpanded = expanded
-        let targetH = (expanded || !canCollapse) ? expandedHeight : collapsedHeight
-        heightConstraint.constant = targetH
-
-        let applyRowAlpha = {
-            for (idx, btn) in self.buttons.enumerated() {
-                let row = idx < self.buttonRows.count ? self.buttonRows[idx] : 0
-                let visible = expanded || row < self.collapsedMaxRows
-                btn.alpha = visible ? 1.0 : 0.0
-            }
-        }
-        if animated {
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction]) {
-                applyRowAlpha()
-            }
-        } else {
-            applyRowAlpha()
-        }
-    }
-
-    func isItemHiddenWhenCollapsed(at index: Int) -> Bool {
-        guard index < buttonRows.count else { return false }
-        return buttonRows[index] >= collapsedMaxRows
-    }
-
-    func updateSelectedIndex(_ index: Int?) {
-        selectedIndex = index
-        for (idx, btn) in buttons.enumerated() {
-            btn.setSelected(idx == index)
-        }
-    }
-
-    @objc private func tagTapped(_ sender: TagPillButton) {
-        onSelect?(sender.tag)
+        refreshCustomButtonStyle()
+        refreshPillStates(animated: false)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width
-        guard w > 0, abs(w - lastLaidOutWidth) > 0.5 else { return }
-        UIView.performWithoutAnimation {
-            recomputeLayout(forWidth: w)
-            setExpanded(isExpanded, animated: false)
+        fadeMaskLayer.frame = fadeMaskContainer.bounds
+        updateFadeMaskLocations()
+        positionSlidingPill(animated: false)
+
+        // 首次展示时，如果选中的是靠后的胶囊，自动静默居中到可视区域
+        if !didInitialScrollToSelection, bounds.width > 0, let idx = selectedIndex, pillButtons.indices.contains(idx) {
+            didInitialScrollToSelection = true
+            scrollPillToCenter(pillButtons[idx], animated: false)
+            updateFadeMaskLocations()
         }
     }
 
-    private func effectiveWidth() -> CGFloat {
-        if bounds.width > 0 { return bounds.width }
-        if let superW = superview?.bounds.width, superW > 0 { return superW }
-        // 首次尚未布局时用屏幕宽度扣除外边距估算，确保按钮立即获得真实坐标而非 (0, 0)
-        return max(260, UIScreen.main.bounds.width - 68)
+    // MARK: - 交互事件
+
+    @objc private func pillTapped(_ sender: StripPillButton) {
+        Haptics.selection()
+        selectedIndex = sender.tag
+        if isCustomMode {
+            isCustomMode = false
+            customField.text = ""
+            customField.resignFirstResponder()
+            updateCustomInputVisibility(animated: true)
+        }
+        refreshCustomButtonStyle()
+        refreshPillStates(animated: true)
+        scrollPillToCenter(sender, animated: true)
+        onSelectIndex?(sender.tag)
     }
 
-    private func recomputeLayout(forWidth maxW: CGFloat) {
-        guard maxW > 0 else { return }
-        lastLaidOutWidth = maxW
-
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var row = 0
-        buttonRows = Array(repeating: 0, count: buttons.count)
-
-        for (idx, btn) in buttons.enumerated() {
-            let itemW = min(btn.intrinsicContentSize.width, maxW)
-            if x > 0 && x + itemW > maxW {
-                x = 0
-                y += pillHeight + verticalSpacing
-                row += 1
+    @objc private func customToggleTapped() {
+        Haptics.lightImpact()
+        isCustomMode.toggle()
+        if isCustomMode {
+            selectedIndex = nil
+            refreshPillStates(animated: true)
+            refreshCustomButtonStyle()
+            updateCustomInputVisibility(animated: true)
+            customField.becomeFirstResponder()
+        } else {
+            customField.text = ""
+            customField.resignFirstResponder()
+            selectedIndex = 0
+            refreshPillStates(animated: true)
+            refreshCustomButtonStyle()
+            updateCustomInputVisibility(animated: true)
+            if let first = pillButtons.first {
+                scrollPillToCenter(first, animated: true)
             }
-            btn.frame = CGRect(x: x, y: y, width: itemW, height: pillHeight)
-            buttonRows[idx] = row
-            x += itemW + horizontalSpacing
+            onSelectIndex?(0)
+        }
+    }
+
+    @objc private func customEditingChanged() {
+        onCustomTextChanged?(customField.text ?? "")
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
+
+    // MARK: - 视觉状态 & 边缘渐隐
+
+    private func refreshCustomButtonStyle() {
+        UIView.performWithoutAnimation {
+            var cfg = customToggleBtn.configuration ?? .plain()
+            var attr = AttributedString(NSLocalizedString("自定义", comment: ""))
+            attr.font = .systemFont(ofSize: 12, weight: isCustomMode ? .semibold : .medium)
+            cfg.attributedTitle = attr
+            cfg.baseForegroundColor = isCustomMode ? .white : .appTextSecondary
+            cfg.background.backgroundColor = isCustomMode ? .appPrimary : .tertiarySystemGroupedBackground
+            customToggleBtn.configuration = cfg
+            customToggleBtn.layoutIfNeeded()
+        }
+    }
+
+    private func updateCustomInputVisibility(animated: Bool) {
+        customInputHeightConstraint.constant = isCustomMode ? 42 : 0
+        customInputTopConstraint.constant    = isCustomMode ? 10 : 0
+        if animated {
+            onRequestLayoutAnimation?()
+        }
+    }
+
+    private func refreshPillStates(animated: Bool) {
+        for (idx, btn) in pillButtons.enumerated() {
+            btn.setSelected(idx == selectedIndex, animated: animated)
+        }
+        positionSlidingPill(animated: animated)
+    }
+
+    private func positionSlidingPill(animated: Bool) {
+        guard let idx = selectedIndex, pillButtons.indices.contains(idx) else {
+            if animated {
+                UIView.animate(withDuration: 0.2) { self.slidingPill.alpha = 0 }
+            } else {
+                slidingPill.alpha = 0
+            }
+            return
         }
 
-        let totalRows = buttons.isEmpty ? 0 : (row + 1)
-        expandedHeight  = totalRows == 0 ? 0 : (CGFloat(totalRows) * pillHeight + CGFloat(totalRows - 1) * verticalSpacing)
-        let visibleRows = min(totalRows, collapsedMaxRows)
-        collapsedHeight = visibleRows == 0 ? 0 : (CGFloat(visibleRows) * pillHeight + CGFloat(visibleRows - 1) * verticalSpacing)
-        canCollapse     = totalRows > collapsedMaxRows
+        let targetFrame = pillButtons[idx].convert(pillButtons[idx].bounds, to: trackView)
+        guard targetFrame.width > 0 else { return }
+
+        if animated && slidingPill.alpha > 0.01 {
+            UIView.animate(
+                withDuration: 0.32,
+                delay: 0,
+                usingSpringWithDamping: 0.80,
+                initialSpringVelocity: 0.4,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
+                self.slidingPill.frame = targetFrame
+                self.slidingPill.layer.cornerRadius = targetFrame.height / 2
+            }
+        } else {
+            UIView.performWithoutAnimation {
+                self.slidingPill.frame = targetFrame
+                self.slidingPill.layer.cornerRadius = targetFrame.height / 2
+            }
+            if animated {
+                UIView.animate(withDuration: 0.18) { self.slidingPill.alpha = 1 }
+            } else {
+                slidingPill.alpha = 1
+            }
+        }
+    }
+
+    private func scrollPillToCenter(_ pill: UIView, animated: Bool) {
+        let pillFrame = pill.convert(pill.bounds, to: scrollView)
+        let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+        let targetX = max(0, min(pillFrame.midX - scrollView.bounds.width / 2, maxOffsetX))
+        scrollView.setContentOffset(CGPoint(x: targetX, y: 0), animated: animated)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateFadeMaskLocations()
+    }
+
+    /// 根据横向滚动位置动态调整左右边缘渐隐，自然提示可滑动方向
+    private func updateFadeMaskLocations() {
+        let maxOffset = scrollView.contentSize.width - scrollView.bounds.width
+        guard maxOffset > 4 else {
+            fadeMaskLayer.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.black.cgColor]
+            return
+        }
+        let showLeftFade  = scrollView.contentOffset.x > 6
+        let showRightFade = scrollView.contentOffset.x < maxOffset - 6
+        fadeMaskLayer.colors = [
+            (showLeftFade ? UIColor.clear : UIColor.black).cgColor,
+            UIColor.black.cgColor,
+            UIColor.black.cgColor,
+            (showRightFade ? UIColor.clear : UIColor.black).cgColor,
+        ]
+        fadeMaskLayer.locations = [0.0, 0.07, 0.88, 1.0]
     }
 }
 
-private final class TagPillButton: UIControl {
+// MARK: - StripPillButton（横向流式胶囊项）
+
+private final class StripPillButton: UIControl {
 
     private let label = UILabel()
     private var isPillSelected = false
@@ -1096,19 +1129,28 @@ private final class TagPillButton: UIControl {
         addSubview(label)
 
         NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 34),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
         ])
 
-        setSelected(false)
+        setSelected(false, animated: false)
     }
 
-    func setSelected(_ selected: Bool) {
+    func setSelected(_ selected: Bool, animated: Bool) {
         isPillSelected = selected
-        backgroundColor = selected ? .appPrimary : .tertiarySystemGroupedBackground
-        label.textColor = selected ? .white : .appTextPrimary
-        label.font      = .systemFont(ofSize: 13.5, weight: selected ? .semibold : .medium)
+        let apply = {
+            // 选中时底色由下方 slidingPill 提供，自身透明露出品牌蓝滑块；未选中显示轻灰胶囊底
+            self.backgroundColor = selected ? .clear : .tertiarySystemGroupedBackground
+            self.label.textColor = selected ? .white : .appTextPrimary
+            self.label.font      = .systemFont(ofSize: 13.5, weight: selected ? .semibold : .medium)
+        }
+        if animated {
+            UIView.animate(withDuration: 0.18, animations: apply)
+        } else {
+            apply()
+        }
     }
 
     override var isHighlighted: Bool {
@@ -1118,9 +1160,5 @@ private final class TagPillButton: UIControl {
                     ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
             }
         }
-    }
-
-    override var intrinsicContentSize: CGSize {
-        CGSize(width: label.intrinsicContentSize.width + 28, height: 34)
     }
 }

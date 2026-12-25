@@ -116,14 +116,7 @@ class NewProjectViewController: UIViewController {
     // MARK: - Slogan 区域
 
     private func setupSlogan() {
-        // 设计稿：图标 / 大标题 / 副标题左对齐，锚在安全区顶部，不随卡片浮动
-        let iconConfig = UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)
-        let iconView   = UIImageView(image: UIImage(systemName: "sparkles", withConfiguration: iconConfig))
-        iconView.tintColor   = .appPrimary
-        iconView.contentMode = .scaleAspectFit
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(iconView)
-
+        // 大标题 / 副标题左对齐，锚在安全区顶部，不随卡片浮动
         let mainLabel = UILabel()
         mainLabel.text          = NSLocalizedString("有什么想法，说给 AI 听", comment: "")
         mainLabel.font          = .systemFont(ofSize: 32, weight: .heavy)
@@ -144,16 +137,11 @@ class NewProjectViewController: UIViewController {
         sloganSubLabel = subLabel
 
         let guide = view.safeAreaLayoutGuide
-        sloganTopConstraint = iconView.topAnchor.constraint(equalTo: guide.topAnchor, constant: sloganTopSpacing)
+        sloganTopConstraint = mainLabel.topAnchor.constraint(equalTo: guide.topAnchor, constant: sloganTopSpacing)
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             sloganTopConstraint,
-            iconView.widthAnchor.constraint(equalToConstant: 34),
-            iconView.heightAnchor.constraint(equalToConstant: 34),
-
             mainLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             mainLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            mainLabel.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 20),
 
             subLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             subLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
