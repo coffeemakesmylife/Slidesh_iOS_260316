@@ -53,7 +53,7 @@ class PPTAPIService {
     @discardableResult
     func generateContent(
         taskId:   String,
-        language: String   = "zh",
+        language: String   = LanguageManager.shared.apiLanguageCode,
         length:   String   = "medium",
         scene:    String   = "",
         audience: String   = "",

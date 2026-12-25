@@ -11,7 +11,10 @@ class NewProjectViewController: UIViewController {
     // MARK: - 参数状态（存 API 值）
 
     private var selectedLength   = "medium"   // short / medium / long
-    private var selectedLanguage = "zh"       // 语言 API 值
+    /// 默认跟随当前 App/系统语言（俄语环境自动为 "ru"），并记忆用户手动选择
+    private var selectedLanguage = LanguageManager.shared.preferredPPTLanguageCode(
+        supportedCodes: ParamsPickerViewController.languages.map(\.value)
+    )
     private var selectedScene    = ParamsPickerViewController.scenes[0]
     private var selectedAudience = ParamsPickerViewController.audiences[0]
 
@@ -476,7 +479,7 @@ class NewProjectViewController: UIViewController {
         let defaultLang   = ParamsPickerViewController.languages.first { $0.value == selectedLanguage }
         let lengthLabel = defaultLength.map { "\($0.display) \($0.detail)" } ?? NSLocalizedString("中篇 20-30页", comment: "")
         pageChip = ParamChip(symbol: "doc.text", label: lengthLabel)
-        langChip = ParamChip(symbol: "globe",    label: defaultLang?.display   ?? NSLocalizedString("中文（简体）", comment: ""))
+        langChip = ParamChip(symbol: "globe",    label: defaultLang?.display ?? "English")
 
         [inspireChip, pageChip, langChip].forEach { paramsStack.addArrangedSubview($0) }
 
@@ -791,6 +794,8 @@ class NewProjectViewController: UIViewController {
             self.selectedLanguage = sel.language.value
             self.selectedScene    = sel.scene
             self.selectedAudience = sel.audience
+            // 持久化用户手动选择的生成语言，下次进入新建页无需重复设置
+            LanguageManager.shared.savePreferredPPTLanguageCode(sel.language.value)
             self.pageChip.updateLabel("\(sel.length.display) \(sel.length.detail)")
             self.langChip.updateLabel(sel.language.display)
         }

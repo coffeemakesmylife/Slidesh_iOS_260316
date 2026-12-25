@@ -53,9 +53,11 @@ final class LanguageManager {
 
     static let shared = LanguageManager()
 
-    private let storageKey = "sl_app_language"
+    private let storageKey            = "sl_app_language"
+    /// 用户在参数设置中手动选择的 PPT 生成语言（API code，如 "ru" / "en" / "zh"）
+    private let pptLanguageStorageKey = "sl_ppt_generation_language"
     /// 旧版本直接写 AppleLanguages，升级时迁移一次
-    private let legacyKey  = "AppleLanguages"
+    private let legacyKey             = "AppleLanguages"
 
     private init() {}
 
@@ -79,6 +81,51 @@ final class LanguageManager {
     /// 供接口使用的 language 参数（选定语言优先，跟随系统则按系统推断）
     var apiLanguageCode: String { effective.apiCode ?? "en" }
 
+    /// 根据当前 App 语言 / 系统偏好推断默认的 PPT 生成语言码（支持全部 12 种生成语言）
+    func defaultPPTLanguageCode(
+        supportedCodes: [String],
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> String {
+        // 1. 若用户手动指定了 App 语言，优先采用该语言对应的 API 码
+        if current != .system, let code = current.apiCode, supportedCodes.contains(code) {
+            return code
+        }
+
+        // 2. 跟随系统时按系统首选语言列表精确匹配（含繁体中文区分与日/韩/法/意/葡等语言）
+        for pref in preferredLanguages {
+            let normalized = pref.lowercased()
+            if normalized.hasPrefix("zh") {
+                let isTraditional = normalized.contains("hant")
+                    || normalized.contains("-tw")
+                    || normalized.contains("-hk")
+                    || normalized.contains("-mo")
+                let zhCode = isTraditional ? "zh-Hant" : "zh"
+                if supportedCodes.contains(zhCode) { return zhCode }
+            }
+            let base = normalized.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? normalized
+            if let matched = supportedCodes.first(where: { $0.lowercased() == base }) {
+                return matched
+            }
+        }
+
+        // 3. 未命中支持列表时兜底英文，避免海外用户默认落回中文
+        return supportedCodes.contains("en") ? "en" : (supportedCodes.first ?? "en")
+    }
+
+    /// 读取新建页应使用的 PPT 生成语言：优先使用用户上次手动选择，否则自动跟随 App/系统语言
+    func preferredPPTLanguageCode(supportedCodes: [String]) -> String {
+        if let saved = UserDefaults.standard.string(forKey: pptLanguageStorageKey),
+           supportedCodes.contains(saved) {
+            return saved
+        }
+        return defaultPPTLanguageCode(supportedCodes: supportedCodes)
+    }
+
+    /// 持久化用户在参数设置中选择的 PPT 生成语言
+    func savePreferredPPTLanguageCode(_ code: String) {
+        UserDefaults.standard.set(code, forKey: pptLanguageStorageKey)
+    }
+
     /// 启动时应用当前语言（需在构建 UI 之前调用）
     func applyLanguage() {
         migrateLegacySettingIfNeeded()
@@ -86,7 +133,7 @@ final class LanguageManager {
         applyLayoutDirection()
     }
 
-    /// 切换语言：持久化 + 生效 + 重建根界面
+    /// 切换语言：持久化 + 同步重置 PPT 默认语言 + 生效 + 重建根界面
     func setLanguage(_ language: AppLanguage) {
         guard language != current else { return }
         if language == .system {
@@ -94,6 +141,8 @@ final class LanguageManager {
         } else {
             UserDefaults.standard.set(language.rawValue, forKey: storageKey)
         }
+        // 切换 App 语言后清除历史 PPT 语言偏好，让新建页默认语言立即跟随新语言
+        UserDefaults.standard.removeObject(forKey: pptLanguageStorageKey)
         Bundle.setLanguage(current.resourceCode)
         applyLayoutDirection()
         rebuildRootInterface()
