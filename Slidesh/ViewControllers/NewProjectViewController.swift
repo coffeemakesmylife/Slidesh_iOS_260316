@@ -317,40 +317,56 @@ class NewProjectViewController: UIViewController {
 
     func showTopicSuggestions(topics: [String]) {
         currentTopics = topics
-        topicSuggestionsView.update(topics: topics)
-        // update() 同步填充 chip 后，立即读取内容高度并上移 subLabel
+        // 1. 无动画预构建芯片并计算目标高度，防止新芯片从 (0, 0) 飞入
+        UIView.performWithoutAnimation {
+            topicSuggestionsView.prepare(topics: topics)
+            topicSuggestionsView.layoutIfNeeded()
+        }
         let h = topicSuggestionsView.fittingHeight
+        // 2. 平滑调整卡片位置（若需要让位）
         shiftSubLabel(by: h)
+        // 3. 逐条自下而上错峰弹簧涌现
+        topicSuggestionsView.animateIn()
     }
 
     /// 卡片上方空间不足以放下建议浮层时，按缺口把卡片下移（0 = 复位）
     private func shiftSubLabel(by suggestionsHeight: CGFloat) {
         if suggestionsHeight > 0, let subLabel = sloganSubLabel {
-            // 当前卡片上方的净空 = 卡片顶 - 副标题底 - 已生效的下移量
             let gapAbove = cardView.frame.minY - subLabel.frame.maxY - suggestionsExtra
             suggestionsExtra = max(0, suggestionsHeight + 20 - gapAbove)
         } else {
             suggestionsExtra = 0
         }
-        applyCardOffset(duration: 0.25, curve: nil)
+        applyCardOffset(duration: 0.34, curve: nil)
     }
 
     /// 卡片吃建议浮层的下移，键盘避让作用在标题区（区域随之整体上移）
     private func applyCardOffset(duration: Double, curve: UInt?) {
-        // 卡片独立居中，键盘位移需同时作用在卡片和标题区，两者一起上移
         cardCenterYConstraint.constant = suggestionsExtra - keyboardShift
         sloganTopConstraint.constant   = sloganTopSpacing - keyboardShift
-        let options = curve.map { UIView.AnimationOptions(rawValue: $0 << 16) } ?? []
-        UIView.animate(withDuration: duration, delay: 0, options: options) {
-            self.view.layoutIfNeeded()
+        if let curve {
+            let options = UIView.AnimationOptions(rawValue: curve << 16)
+            UIView.animate(withDuration: duration, delay: 0, options: options) {
+                self.view.layoutIfNeeded()
+            }
+        } else {
+            UIView.animate(
+                withDuration: duration,
+                delay: 0,
+                usingSpringWithDamping: 0.86,
+                initialSpringVelocity: 0.2,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
+                self.view.layoutIfNeeded()
+            }
         }
     }
 
     private func applyTopic(_ topic: String) {
-        view.endEditing(true)   // 同时收起键盘
+        Haptics.lightImpact()
+        view.endEditing(true)
         themeTextView.text = topic
         placeholderLabel.isHidden = true
-        // textViewDidChange 会根据文本非空调用 hide()，无需重复
         textViewDidChange(themeTextView)
     }
 
@@ -979,16 +995,22 @@ private class ParamChip: UIView {
     }
 }
 
-// MARK: - TopicSuggestionsView（主题建议浮层，卡片外部靠右对齐，参考 PromptSuggestionsView）
+// MARK: - TopicSuggestionsView（主题建议浮层：自下而上错峰弹簧涌现 + 零飞入预排版）
 
-private class TopicSuggestionsView: UIView {
+private final class TopicSuggestionsView: UIView {
 
     private let stackView = UIStackView()
+    private var animationGeneration = 0
     var onSelect: ((String) -> Void)?
 
-    /// 当前内容的自适应高度（stackView 实际高度，用于外部调整布局）
+    /// 当前内容的自适应高度（供外部计算卡片避让位移）
     var fittingHeight: CGFloat {
-        stackView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
+        let width = bounds.width > 0 ? bounds.width : (superview?.bounds.width ?? UIScreen.main.bounds.width - 40)
+        return stackView.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        ).height
     }
 
     override init(frame: CGRect) {
@@ -999,7 +1021,6 @@ private class TopicSuggestionsView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func setup() {
-        // alignment = .trailing 使每个按钮按内容宽度自适应，整体靠右
         stackView.axis      = .vertical
         stackView.spacing   = 8
         stackView.alignment = .trailing
@@ -1014,68 +1035,167 @@ private class TopicSuggestionsView: UIView {
         ])
     }
 
-    // 刷新主题建议（换新行业时调用），带淡入动画
-    func update(topics: [String]) {
-        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for topic in topics {
-            stackView.addArrangedSubview(makeChip(topic: topic))
+    /// 无动画预构建 3 条建议芯片并置为待涌现态，彻底避免新建芯片从左上角飞入
+    func prepare(topics: [String]) {
+        animationGeneration += 1
+        stackView.arrangedSubviews.forEach {
+            $0.layer.removeAllAnimations()
+            $0.removeFromSuperview()
         }
-        alpha = 0
-        isHidden = false
-        UIView.animate(withDuration: 0.25) { self.alpha = 1 }
+        for topic in topics {
+            let chip = makeChip(topic: topic)
+            chip.alpha = 0
+            stackView.addArrangedSubview(chip)
+        }
+        alpha = 1
+        isHidden = topics.isEmpty
     }
 
-    // 仅淡入展示（chips 不变，文本清空后复用）
+    /// 逐条自下而上（从靠近输入框的一条开始）错峰弹簧涌现
+    func animateIn() {
+        let chips = stackView.arrangedSubviews
+        guard !chips.isEmpty else { return }
+
+        animationGeneration += 1
+        isHidden = false
+        alpha = 1
+
+        // 先确保所有芯片已完成真实坐标排布，再设置入场位移，杜绝从 (0, 0) 飞入
+        UIView.performWithoutAnimation {
+            self.superview?.layoutIfNeeded()
+            self.layoutIfNeeded()
+            for chip in chips {
+                chip.layer.removeAllAnimations()
+                chip.alpha = 0
+                chip.transform = CGAffineTransform(translationX: 10, y: 18).scaledBy(x: 0.92, y: 0.92)
+            }
+        }
+
+        // 自下而上依次错峰弹起（最底部的芯片离输入框最近，最先冒出）
+        let total = chips.count
+        for (idx, chip) in chips.enumerated() {
+            let reverseOrder = (total - 1) - idx
+            let delay = Double(reverseOrder) * 0.065
+
+            UIView.animate(
+                withDuration: 0.46,
+                delay: delay,
+                usingSpringWithDamping: 0.76,
+                initialSpringVelocity: 0.45,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
+                chip.alpha = 1
+                chip.transform = .identity
+            }
+        }
+    }
+
+    /// 文本清空后复显（复用自下而上错峰弹簧动画）
     func show() {
         guard isHidden, !stackView.arrangedSubviews.isEmpty else { return }
-        alpha = 0
-        isHidden = false
-        UIView.animate(withDuration: 0.25) { self.alpha = 1 }
+        animateIn()
     }
 
-    // 淡出并隐藏（保留 chips，供 show() 复用）
+    /// 优雅收起：轻微向下方输入框方向收敛并淡出
     func hide() {
         guard !isHidden else { return }
-        UIView.animate(withDuration: 0.2) { self.alpha = 0 } completion: { _ in
-            self.isHidden = true
+        animationGeneration += 1
+        let gen = animationGeneration
+        let chips = stackView.arrangedSubviews
+
+        for (idx, chip) in chips.enumerated() {
+            let delay = Double(idx) * 0.03
+            UIView.animate(
+                withDuration: 0.20,
+                delay: delay,
+                options: [.curveEaseIn, .beginFromCurrentState]
+            ) {
+                chip.alpha = 0
+                chip.transform = CGAffineTransform(translationX: 0, y: 10).scaledBy(x: 0.94, y: 0.94)
+            } completion: { _ in
+                if idx == chips.count - 1, self.animationGeneration == gen {
+                    self.isHidden = true
+                    chips.forEach { $0.transform = .identity }
+                }
+            }
         }
     }
 
     private func makeChip(topic: String) -> UIButton {
-        // 用 .custom 避免 system button 从父视图继承蓝色 tintColor
-        let btn = UIButton(type: .custom)
-        btn.setTitle(topic, for: .normal)
-        btn.titleLabel?.font          = .systemFont(ofSize: 14)
-        btn.titleLabel?.lineBreakMode = .byTruncatingTail
-        btn.setTitleColor(.appTextPrimary, for: .normal)
-        btn.backgroundColor           = .appCardBackground.withAlphaComponent(0.92)
-        btn.layer.cornerRadius        = 16
-        btn.layer.borderColor         = UIColor.appCardBorder.resolvedColor(with: traitCollection).cgColor
-        btn.layer.borderWidth         = 1.5
-        btn.contentEdgeInsets         = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 20)
+        var config = UIButton.Configuration.plain()
+        var titleAttr = AttributedString(topic)
+        titleAttr.font = .systemFont(ofSize: 14, weight: .medium)
+        config.attributedTitle = titleAttr
+        config.titleLineBreakMode = .byTruncatingTail
+        config.baseForegroundColor = .appTextPrimary
 
-        // alwaysOriginal 固定颜色，不受 tint 继承影响
-        let cfg   = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
-        let arrow = UIImage(systemName: "arrow.down.left", withConfiguration: cfg)?
-                        .withTintColor(.appTextSecondary, renderingMode: .alwaysOriginal)
-        btn.setImage(arrow, for: .normal)
-        btn.semanticContentAttribute  = .forceRightToLeft
-        btn.imageEdgeInsets           = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: -8)
+        let arrowCfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        config.image = UIImage(systemName: "arrow.down.left", withConfiguration: arrowCfg)
+        config.imageColorTransformer = UIConfigurationColorTransformer { _ in .appTextSecondary }
+        config.imagePlacement = .trailing
+        config.imagePadding = 8
+        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 15, bottom: 10, trailing: 14)
 
+        let btn = SuggestionChipButton(configuration: config)
+        btn.accessibilityLabel = topic
+        btn.topicText = topic
         btn.addTarget(self, action: #selector(chipTapped(_:)), for: .touchUpInside)
         return btn
     }
 
-    @objc private func chipTapped(_ sender: UIButton) {
-        guard let title = sender.title(for: .normal) else { return }
+    @objc private func chipTapped(_ sender: SuggestionChipButton) {
+        guard let title = sender.topicText else { return }
         onSelect?(title)
     }
 
-    // 深浅色切换时更新所有 chip 的 borderColor（cgColor 不自动响应）
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-        let borderColor = UIColor.appCardBorder.resolvedColor(with: traitCollection).cgColor
-        stackView.arrangedSubviews.forEach { $0.layer.borderColor = borderColor }
+        stackView.arrangedSubviews.forEach {
+            ($0 as? SuggestionChipButton)?.refreshDynamicColors()
+        }
+    }
+}
+
+/// 精致主题建议芯片：柔和投影 + 主题感知描边 + 按压缩放手感
+private final class SuggestionChipButton: UIButton {
+
+    var topicText: String?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupStyle()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupStyle()
+    }
+
+    private func setupStyle() {
+        backgroundColor     = .appCardBackground.withAlphaComponent(0.94)
+        layer.cornerRadius  = 17
+        layer.borderWidth   = 1
+        layer.shadowColor   = UIColor.black.cgColor
+        layer.shadowRadius  = 8
+        layer.shadowOffset  = CGSize(width: 0, height: 3)
+        tintColor           = .appPrimary
+        refreshDynamicColors()
+    }
+
+    func refreshDynamicColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        layer.borderColor   = UIColor.appCardBorder.resolvedColor(with: traitCollection).cgColor
+        layer.shadowOpacity = isDark ? 0.26 : 0.07
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.12, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+                self.alpha = self.isHighlighted ? 0.85 : 1.0
+            }
+        }
     }
 }
