@@ -389,3 +389,7 @@
 "自定义场景（如：新品发布会）" = "Benutzerdefinierte Szene";
 "自定义受众（如：产品经理）" = "Benutzerdefinierte Zielgruppe";
 "清空" = "Leeren";
+
+/* My Works Section Headers */
+"PPT 文件" = "Präsentationen";
+"大纲" = "Gliederungen";
