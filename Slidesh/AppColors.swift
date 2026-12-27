@@ -85,12 +85,12 @@ extension UIColor {
 
     // MARK: - 背景颜色
 
-    // 一级背景色（页面主背景）
+    // 一级背景色（页面主背景，与 MeshGradientView 清透云蓝极光基底保持一致）
     static var appBackgroundPrimary: UIColor {
         return UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 0.031, green: 0.059, blue: 0.118, alpha: 1.0)   // #08101E 深邃蓝黑
-                : UIColor(red: 0.961, green: 0.965, blue: 0.976, alpha: 1.0)   // #F5F7F9 微蓝白
+                ? UIColor(red: 0.027, green: 0.047, blue: 0.094, alpha: 1.0)   // #070C18 深邃午夜蓝黑
+                : UIColor(red: 0.961, green: 0.973, blue: 0.996, alpha: 1.0)   // #F5F8FE 清透冷冰白
         }
     }
 
