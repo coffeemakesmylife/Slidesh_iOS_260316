@@ -6,6 +6,7 @@
 //  与设置页「鼓励我们」60fps 品牌蓝流光徽章
 //
 
+import Combine
 import SwiftUI
 import UIKit
 
@@ -20,12 +21,20 @@ private enum ReviewBrandPalette {
     static let cyanGlow   = Color(red: 0.380, green: 0.800, blue: 0.990) // 清透冰青点缀
 }
 
+// MARK: - 动画时机驱动器（确保 UIHostingController 首帧上屏后再播入场动效）
+
+private final class ModalPresentationDriver: ObservableObject {
+    @Published var readyToAnimate = false
+}
+
 // MARK: - UIKit 全屏透明承载控制器
 
 final class SupportReviewModalController: UIViewController {
 
     private let onRate: () -> Void
     private let onDismiss: () -> Void
+    private let driver = ModalPresentationDriver()
+    private var hasTriggeredEntrance = false
 
     init(onRate: @escaping () -> Void, onDismiss: @escaping () -> Void = {}) {
         self.onRate = onRate
@@ -42,6 +51,7 @@ final class SupportReviewModalController: UIViewController {
         view.backgroundColor = .clear
 
         let modalView = SupportReviewModalView(
+            driver: driver,
             onRate: { [weak self] in
                 guard let self else { return }
                 let action = self.onRate
@@ -67,11 +77,22 @@ final class SupportReviewModalController: UIViewController {
         ])
         host.didMove(toParent: self)
     }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !hasTriggeredEntrance else { return }
+        hasTriggeredEntrance = true
+        // 等待约 2 帧确保 UIHostingController 冷启动首帧初始态已提交，再启动分段入场动效
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            self?.driver.readyToAnimate = true
+        }
+    }
 }
 
 // MARK: - 自定义评分引导弹窗（SwiftUI）
 
 private struct SupportReviewModalView: View {
+    @ObservedObject var driver: ModalPresentationDriver
     let onRate: () -> Void
     let onDismiss: () -> Void
 
@@ -83,6 +104,7 @@ private struct SupportReviewModalView: View {
     @State private var starPopped = false
     @State private var auraBreathing = false
     @State private var dismissing = false
+    @State private var entranceTask: Task<Void, Never>?
     @State private var showBonusOffer = QuotaManager.shared.shouldShowBonusTrialOffer
 
     private var dark: Bool { scheme == .dark }
@@ -214,28 +236,18 @@ private struct SupportReviewModalView: View {
         }
         .onAppear {
             showBonusOffer = QuotaManager.shared.shouldShowBonusTrialOffer
-            if reduceMotion {
-                appeared = true
-                deckFanned = true
-                starPopped = true
-                return
+            if driver.readyToAnimate {
+                startEntranceSequence()
             }
-            // 阶段 1：卡片整体弹入 + 主幻灯片立体展平
-            withAnimation(.spring(response: 0.40, dampingFraction: 0.80)) {
-                appeared = true
+        }
+        .onChange(of: driver.readyToAnimate) { ready in
+            if ready {
+                startEntranceSequence()
             }
-            // 阶段 2：左右玻璃幻灯片背板扇形滑出
-            withAnimation(.spring(response: 0.48, dampingFraction: 0.68).delay(0.10)) {
-                deckFanned = true
-            }
-            // 阶段 3：右上角星标角标独立跳出
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.58).delay(0.20)) {
-                starPopped = true
-            }
-            // 阶段 4：柔和极光光晕缓慢呼吸
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true).delay(0.35)) {
-                auraBreathing = true
-            }
+        }
+        .onDisappear {
+            entranceTask?.cancel()
+            entranceTask = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .quotaBonusTrialDidGrant)) { _ in
             showBonusOffer = QuotaManager.shared.shouldShowBonusTrialOffer
@@ -243,9 +255,50 @@ private struct SupportReviewModalView: View {
         .accessibilityAddTraits(.isModal)
     }
 
+    private func startEntranceSequence() {
+        guard !dismissing, !appeared else { return }
+        if reduceMotion {
+            appeared = true
+            deckFanned = true
+            starPopped = true
+            return
+        }
+
+        entranceTask?.cancel()
+        entranceTask = Task { @MainActor in
+            // 阶段 1：卡片整体弹入 + 主幻灯片立体展平
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
+                appeared = true
+            }
+
+            // 阶段 2：左右玻璃幻灯片背板扇形滑出
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled, !dismissing else { return }
+            withAnimation(.spring(response: 0.48, dampingFraction: 0.66)) {
+                deckFanned = true
+            }
+
+            // 阶段 3：右上角冰蓝星标角标独立旋转弹跳浮现
+            try? await Task.sleep(nanoseconds: 110_000_000)
+            guard !Task.isCancelled, !dismissing else { return }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.56)) {
+                starPopped = true
+            }
+
+            // 阶段 4：等三段弹入动画落稳后再启动持续呼吸，避免 repeatForever 冲突
+            try? await Task.sleep(nanoseconds: 340_000_000)
+            guard !Task.isCancelled, !dismissing else { return }
+            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
+                auraBreathing = true
+            }
+        }
+    }
+
     private func close(action: @escaping () -> Void) {
         guard !dismissing else { return }
         dismissing = true
+        entranceTask?.cancel()
+        entranceTask = nil
         if reduceMotion {
             action()
             return
@@ -254,6 +307,7 @@ private struct SupportReviewModalView: View {
             appeared = false
             deckFanned = false
             starPopped = false
+            auraBreathing = false
         }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 210_000_000)
@@ -288,7 +342,8 @@ private struct SlideDeckEmblemView: View {
                     )
                 )
                 .frame(width: 98, height: 98)
-                .scaleEffect(appeared ? (auraBreathing ? 1.08 : 0.96) : 0.65)
+                .scaleEffect(auraBreathing ? 1.08 : 0.96)
+                .scaleEffect(appeared ? 1.0 : 0.65)
                 .opacity(appeared ? 1.0 : 0.0)
 
             // 左侧扇形背板幻灯片（冷冰蓝玻璃卡片）
