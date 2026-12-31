@@ -13,6 +13,10 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      cleanup_failed_52923417444:
+        description: '清理失败运行 52923417444 的临时签名'
+        type: boolean
+        default: false
       upload_to_testflight:
         description: '上传到 TestFlight'
         required: false
@@ -85,6 +89,7 @@ jobs:
       - name: 创建签名文件（模式A）
         if: env.MODE == 'A'
         env:
+          CLEANUP_FAILED: ${{ inputs.cleanup_failed_52923417444 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -128,6 +133,17 @@ jobs:
                   print(f"  [API {e.code}]: {e.read().decode()[:400]}")
                   return {}
 
+          if os.environ.get("CLEANUP_FAILED") == "true":
+              profile = api("GET", "profiles/P72B594K3S")["data"]["attributes"]
+              certs = api("GET", "profiles/P72B594K3S/certificates")["data"]
+              if (profile["name"] != "Slidesh App Store 52923417444-1"
+                  or profile["uuid"].upper() != "03819B22-0CB0-40D9-AE20-F9A8DB648D97"
+                  or [c["id"] for c in certs] != ["5646M6UMSU"]):
+                  raise SystemExit("Unexpected signing assets")
+              api("DELETE", "profiles/P72B594K3S")
+              api("DELETE", "certificates/5646M6UMSU")
+              time.sleep(5)
+
           # 1. 生成私钥 + CSR
           print("\n== 生成私钥和 CSR ==")
           subprocess.run(
@@ -149,6 +165,8 @@ jobs:
           if not result.get("data"):
               print("[FATAL] 证书创建失败"); exit(1)
           cert_id = result["data"]["id"]
+          with open(f"{T}/slidesh-ci-cert", "w") as f:
+              f.write(cert_id)
           print(f"  创建证书: {cert_id}")
 
           # 将 .cer 转为 .pem，再与私钥合并成 .p12
@@ -197,6 +215,8 @@ jobs:
           if not result.get("data"):
               print("[FATAL] Profile 创建失败"); exit(1)
           print(f"  创建 Profile: {result['data']['id']}")
+          with open(f"{T}/slidesh-ci-profile", "w") as f:
+              f.write(result["data"]["id"])
 
           with open(f"{T}/profile.mobileprovision", "wb") as f:
               f.write(base64.b64decode(
@@ -300,6 +320,31 @@ jobs:
             --verbose
 
       # ── 清理 ─────────────────────────────────────────────────────────────
+      - name: 释放本次临时签名额度
+        if: always() && env.MODE == 'A'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python3 << 'PYEOF'
+          import jwt, os, pathlib, time, urllib.request
+          now = int(time.time())
+          token = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": now,
+              "exp": now + 300, "aud": "appstoreconnect-v1"}, os.environ["ASC_PRIVATE_KEY"],
+              algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+          for resource, suffix in [("profiles", "profile"), ("certificates", "cert")]:
+              path = pathlib.Path(os.environ["RUNNER_TEMP"]) / ("slidesh-ci-" + suffix)
+              if path.exists():
+                  identifier = path.read_text()
+                  if not identifier.isalnum(): raise SystemExit("Invalid ID")
+                  req = urllib.request.Request(
+                      f"https://api.appstoreconnect.apple.com/v1/{resource}/{identifier}",
+                      method="DELETE", headers={"Authorization": f"Bearer {token}"})
+                  with urllib.request.urlopen(req) as response:
+                      print(resource, response.status)
+          PYEOF
+
       - name: 清理
         if: always()
         run: |
