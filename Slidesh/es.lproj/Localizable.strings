@@ -393,3 +393,11 @@
 /* My Works Section Headers */
 "PPT 文件" = "Presentaciones";
 "大纲" = "Esquemas";
+
+/* Support Review Modal & Rate Us */
+"鼓励我们" = "Califícanos";
+"支持一下" = "Apóyanos";
+"支持两下" = "Apóyanos";
+"去评分" = "Calificar ahora";
+"以后再说" = "Más tarde";
+"去 App Store 留下一条评价，支持我们持续打磨更好的 AI 演示文稿创作体验。" = "Déjanos una reseña en la App Store para ayudarnos a seguir mejorando la experiencia de creación de presentaciones con IA.";

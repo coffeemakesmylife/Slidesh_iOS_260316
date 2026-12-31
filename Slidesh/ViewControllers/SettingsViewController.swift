@@ -27,6 +27,9 @@ class SettingsViewController: UIViewController {
     private weak var vipButton: UIButton?
     private weak var vipGradientLayer: CAGradientLayer?
 
+    // 「鼓励我们」行流光徽章引用，领取好评试用后实时更新文案
+    private weak var encourageBadgeView: SettingsShimmerBadgeView?
+
     // 渐变色方案
     private var normalGradientColors: [CGColor] {
         [UIColor.appGradientStart.cgColor, UIColor.appGradientMid.cgColor, UIColor.appGradientEnd.cgColor]
@@ -46,10 +49,22 @@ class SettingsViewController: UIViewController {
         addMeshGradientBackground()
         setupScrollView()
         buildSections()
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleBonusTrialDidGrant),
+            name: .quotaBonusTrialDidGrant,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        updateEncourageBadge()
         Task {
             await QuotaManager.shared.refreshPremiumStatus()
             updateVIPCard()
@@ -97,8 +112,9 @@ class SettingsViewController: UIViewController {
             makeLanguageRow(),
         ])
 
-        // Section 3：反馈 + 分享 + 恢复购买
+        // Section 3：鼓励我们 + 反馈 + 分享 + 恢复购买
         let section3 = makeCard(rows: [
+            makeEncourageRow(),
             makeRow(sfSymbol: "envelope", title: NSLocalizedString("反馈", comment: "")) { [weak self] in
                 self?.push(FeedbackViewController())
             },
@@ -451,9 +467,80 @@ class SettingsViewController: UIViewController {
         return outer
     }
 
+    // MARK: - 鼓励我们行（对齐 Moodpaper：暖金流光徽章 + 原生评分 + 首次赠送试用）
+
+    private func makeEncourageRow() -> UIView {
+        let row = ActionRow { [weak self] in
+            self?.handleEncourageTap()
+        }
+        row.addTarget(self, action: #selector(rowHighlight(_:)), for: .touchDown)
+        row.addTarget(self, action: #selector(rowUnhighlight(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+
+        let icon = UIImageView(image: UIImage(systemName: "star"))
+        icon.tintColor = .appTextSecondary
+        icon.contentMode = .scaleAspectFit
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+
+        let label = UILabel()
+        label.text = NSLocalizedString("鼓励我们", comment: "")
+        label.font = .systemFont(ofSize: 16)
+        label.textColor = .appTextPrimary
+
+        let badge = SettingsShimmerBadgeView(text: encourageBadgeTitle())
+        encourageBadgeView = badge
+
+        let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+        chevron.tintColor = .appTextTertiary
+        chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        chevron.contentMode = .scaleAspectFit
+
+        [icon, label, badge, chevron].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            $0.isUserInteractionEnabled = false
+            row.addSubview($0)
+        }
+
+        NSLayoutConstraint.activate([
+            icon.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
+            icon.widthAnchor.constraint(equalToConstant: 24),
+            icon.heightAnchor.constraint(equalToConstant: 24),
+
+            label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -8),
+
+            chevron.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            chevron.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
+
+            badge.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            badge.trailingAnchor.constraint(equalTo: chevron.leadingAnchor, constant: -8),
+        ])
+
+        return row
+    }
+
+    private func encourageBadgeTitle() -> String {
+        NSLocalizedString(QuotaManager.shared.hasGrantedBonusTrial ? "支持两下" : "支持一下", comment: "")
+    }
+
+    private func updateEncourageBadge() {
+        encourageBadgeView?.update(text: encourageBadgeTitle())
+    }
+
+    @objc private func handleBonusTrialDidGrant() {
+        updateEncourageBadge()
+    }
+
+    private func handleEncourageTap() {
+        Haptics.lightImpact()
+        RatingManager.shared.requestNativeReviewFromSettings()
+        updateEncourageBadge()
+    }
+
     // MARK: - 通用行（带 action 闭包）
 
-    private func makeRow(sfSymbol: String, title: String, action: (() -> Void)? = nil) -> UIView {
+    private func makeRow(sfSymbol: String, title: String, action: (@MainActor () -> Void)? = nil) -> UIView {
         let row = ActionRow(action: action)
         row.addTarget(self, action: #selector(rowHighlight(_:)), for: .touchDown)
         row.addTarget(self, action: #selector(rowUnhighlight(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
@@ -650,9 +737,22 @@ class SettingsViewController: UIViewController {
                 alert.addAction(UIAlertAction(title: "好", style: .default))
                 self?.present(alert, animated: true)
             },
-            makeRow(sfSymbol: "star.bubble", title: "测试评分弹窗（可重复）") { [weak self] in
+            makeRow(sfSymbol: "star.bubble", title: "视觉验证：预览自定义评分弹窗") {
+                Haptics.lightImpact()
+                RatingManager.shared.presentSupportReviewModal(markPrompted: false)
+            },
+            makeRow(sfSymbol: "sparkles", title: "视觉验证：重置评分与好评试用状态") { [weak self] in
+                Haptics.lightImpact()
                 UserDefaults.standard.removeObject(forKey: "rating_has_prompted")
-                RatingManager.shared.presentSatisfactionSheet()
+                QuotaManager.shared.debugResetBonusTrial()
+                self?.updateEncourageBadge()
+                let alert = UIAlertController(
+                    title: "已重置",
+                    message: "评分弹窗记录与好评试用状态已复位，当前徽章已恢复为「好评送试用」",
+                    preferredStyle: .alert
+                )
+                alert.addAction(UIAlertAction(title: "好", style: .default))
+                self?.present(alert, animated: true)
             },
         ])
 
@@ -727,8 +827,8 @@ class SettingsViewController: UIViewController {
 // MARK: - ActionRow：持有点击闭包的 UIControl 子类
 
 private class ActionRow: UIControl {
-    private let action: (() -> Void)?
-    init(action: (() -> Void)?) {
+    private let action: (@MainActor () -> Void)?
+    init(action: (@MainActor () -> Void)?) {
         self.action = action
         super.init(frame: .zero)
         addTarget(self, action: #selector(fired), for: .touchUpInside)

@@ -393,3 +393,11 @@
 /* My Works Section Headers */
 "PPT 文件" = "Präsentationen";
 "大纲" = "Gliederungen";
+
+/* Support Review Modal & Rate Us */
+"鼓励我们" = "Bewerte uns";
+"支持一下" = "Unterstütze uns";
+"支持两下" = "Unterstütze uns";
+"去评分" = "Jetzt bewerten";
+"以后再说" = "Später";
+"去 App Store 留下一条评价，支持我们持续打磨更好的 AI 演示文稿创作体验。" = "Hinterlasse eine Bewertung im App Store und unterstütze uns dabei, das KI-Präsentationserlebnis weiter zu verbessern.";
