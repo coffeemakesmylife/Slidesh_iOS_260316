@@ -97,11 +97,20 @@ class QuotaManager {
                 expiryDate = max(expiryDate ?? txExpiry, txExpiry)
             }
         }
+        let changed = (isPremium != hasPremium)
         isPremium = hasPremium
         subscriptionExpiryDate = expiryDate
+        if changed {
+            NotificationCenter.default.post(name: .quotaBonusTrialDidGrant, object: nil)
+        }
     }
 
     // MARK: - 好评赠送试用（每设备全局一次性，与设置页「鼓励我们」和自定义评分弹窗共享）
+
+    /// 是否应向当前用户展示「好评送试用」激励文案（非会员且尚未领取过一次性赠送）
+    var shouldShowBonusTrialOffer: Bool {
+        !isPremium && !hasGrantedBonusTrial
+    }
 
     /// 查询当前设备是否已领取过一次性赠送试用
     var hasGrantedBonusTrial: Bool {
@@ -182,12 +191,21 @@ class QuotaManager {
         return hasRemainingQuota(feature)
     }
 
-    /// 当前剩余次数（调试用）
-    func remaining(_ feature: QuotaFeature) -> Int {
+    /// 仅基础免费剩余次数（不含好评赠送）
+    func baseRemaining(_ feature: QuotaFeature) -> Int {
         lock.lock()
         defer { lock.unlock() }
         let used = Int(KeychainHelper.load(key: feature.keychainKey) ?? "0") ?? 0
         return max(0, feature.limit - used)
+    }
+
+    /// 当前总剩余次数（基础免费剩余 + 通用好评赠送试用次数）
+    func remaining(_ feature: QuotaFeature) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let used = Int(KeychainHelper.load(key: feature.keychainKey) ?? "0") ?? 0
+        let bonus = max(0, Int(KeychainHelper.load(key: bonusTrialsKey) ?? "0") ?? 0)
+        return max(0, feature.limit - used) + bonus
     }
 
     // MARK: - Debug 专用
@@ -199,6 +217,7 @@ class QuotaManager {
         debugPremiumOverride = value
         isPremium = value
         if !value { subscriptionExpiryDate = nil }
+        NotificationCenter.default.post(name: .quotaBonusTrialDidGrant, object: nil)
     }
 
     /// 将所有功能的 Keychain 配额计数及好评赠送状态重置为 0

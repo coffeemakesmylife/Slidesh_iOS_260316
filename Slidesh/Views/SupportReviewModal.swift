@@ -2,11 +2,23 @@
 //  SupportReviewModal.swift
 //  Slidesh
 //
-//  1:1 复刻 Moodpaper 的自定义「支持一下」评分引导弹窗与设置页 60fps 暖金流光徽章
+//  Slidesh 专属自定义评分引导弹窗（品牌极光蓝系 + 3D 叠层幻灯片扇形展开徽章 + 60fps 冰蓝流光按钮）
+//  与设置页「鼓励我们」60fps 品牌蓝流光徽章
 //
 
 import SwiftUI
 import UIKit
+
+// MARK: - 品牌极光蓝调色板（对齐 AppColors.swift #2F5BD6 / #4A74E8 / #78B5F3）
+
+private enum ReviewBrandPalette {
+    static let deepNavy   = Color(red: 0.075, green: 0.165, blue: 0.440) // 深海蓝
+    static let royalBlue  = Color(red: 0.184, green: 0.357, blue: 0.839) // #2F5BD6 主色
+    static let cobaltBlue = Color(red: 0.290, green: 0.455, blue: 0.910) // #4A74E8 亮钴蓝
+    static let skyBlue    = Color(red: 0.471, green: 0.710, blue: 0.953) // #78B5F3 极光浅蓝
+    static let iceBlue    = Color(red: 0.745, green: 0.875, blue: 1.000) // #BEDFFF 冰晶高光
+    static let cyanGlow   = Color(red: 0.380, green: 0.800, blue: 0.990) // 清透冰青点缀
+}
 
 // MARK: - UIKit 全屏透明承载控制器
 
@@ -57,7 +69,7 @@ final class SupportReviewModalController: UIViewController {
     }
 }
 
-// MARK: - 自定义评分引导弹窗（SwiftUI，与 Moodpaper 视觉与动效保持一致）
+// MARK: - 自定义评分引导弹窗（SwiftUI）
 
 private struct SupportReviewModalView: View {
     let onRate: () -> Void
@@ -67,67 +79,52 @@ private struct SupportReviewModalView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var appeared = false
-    @State private var badgePopped = false
+    @State private var deckFanned = false
+    @State private var starPopped = false
+    @State private var auraBreathing = false
     @State private var dismissing = false
-    @State private var hasGrantedBonus = QuotaManager.shared.hasGrantedBonusTrial
+    @State private var showBonusOffer = QuotaManager.shared.shouldShowBonusTrialOffer
 
     private var dark: Bool { scheme == .dark }
 
+    private var titleText: String {
+        NSLocalizedString(showBonusOffer ? "支持一下" : "支持两下", comment: "")
+    }
+
+    private var subtitleText: String {
+        if showBonusOffer {
+            return NSLocalizedString("去 App Store 留下一条评价，立即赠送 1 次免费创作额度，支持我们持续打磨更好的 AI 演示文稿体验。", comment: "")
+        } else {
+            return NSLocalizedString("去 App Store 留下一条评价，支持我们持续打磨更好的 AI 演示文稿创作体验。", comment: "")
+        }
+    }
+
     var body: some View {
         ZStack {
-            // 柔和全屏暗幕，点击空白处关闭
-            Color.black.opacity(appeared ? (dark ? 0.58 : 0.34) : 0)
+            // 柔和全屏冷蓝暗幕，点击空白处关闭
+            Color(red: 0.03, green: 0.06, blue: 0.14)
+                .opacity(appeared ? (dark ? 0.64 : 0.36) : 0)
                 .ignoresSafeArea()
                 .onTapGesture { close(action: onDismiss) }
 
             VStack(spacing: 18) {
-                // 顶部暖金双层光环星标徽章
-                ZStack {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.80, blue: 0.42).opacity(dark ? 0.28 : 0.34),
-                                    Color(red: 1.0, green: 0.72, blue: 0.34).opacity(0)
-                                ],
-                                center: .center,
-                                startRadius: 8,
-                                endRadius: 42
-                            )
-                        )
-                        .frame(width: 84, height: 84)
-                        .scaleEffect(badgePopped ? 1.0 : 0.7)
-
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.84, blue: 0.48),
-                                    Color(red: 0.96, green: 0.62, blue: 0.24)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 56, height: 56)
-                        .shadow(color: Color(red: 0.96, green: 0.66, blue: 0.26).opacity(0.38), radius: 12, y: 6)
-                        .overlay {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 24, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .rotationEffect(.degrees(badgePopped ? 0 : -18))
-                        }
-                        .scaleEffect(badgePopped ? 1.0 : 0.62)
-                }
-                .padding(.top, 4)
+                // 顶部 Slidesh 专属 3D 叠层幻灯片扇形展开徽章
+                SlideDeckEmblemView(
+                    dark: dark,
+                    appeared: appeared,
+                    deckFanned: deckFanned,
+                    starPopped: starPopped,
+                    auraBreathing: auraBreathing
+                )
+                .padding(.top, 6)
 
                 VStack(spacing: 8) {
-                    Text(NSLocalizedString(hasGrantedBonus ? "支持两下" : "支持一下", comment: ""))
+                    Text(titleText)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
 
-                    Text(NSLocalizedString("去 App Store 留下一条评价，支持我们持续打磨更好的 AI 演示文稿创作体验。", comment: ""))
+                    Text(subtitleText)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -142,7 +139,7 @@ private struct SupportReviewModalView: View {
                         close(action: onRate)
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "star.fill")
+                            Image(systemName: "sparkles")
                                 .font(.subheadline.weight(.semibold))
                             Text(NSLocalizedString("去评分", comment: ""))
                         }
@@ -165,51 +162,83 @@ private struct SupportReviewModalView: View {
             .padding(.horizontal, 24)
             .padding(.top, 22)
             .padding(.bottom, 16)
-            .frame(maxWidth: 326)
+            .frame(maxWidth: 328)
             .background {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(dark ? Color(red: 0.11, green: 0.13, blue: 0.17) : Color(red: 0.99, green: 0.99, blue: 0.985))
+                    .fill(
+                        dark
+                            ? Color(red: 0.075, green: 0.114, blue: 0.196)
+                            : Color(red: 0.984, green: 0.992, blue: 1.000)
+                    )
                     .overlay {
+                        // 顶部品牌极光蓝径向泛光
                         RoundedRectangle(cornerRadius: 28, style: .continuous)
                             .fill(
                                 RadialGradient(
                                     colors: [
-                                        Color(red: 1.0, green: 0.82, blue: 0.48).opacity(dark ? 0.10 : 0.14),
+                                        ReviewBrandPalette.cobaltBlue.opacity(dark ? 0.24 : 0.16),
+                                        ReviewBrandPalette.skyBlue.opacity(dark ? 0.10 : 0.08),
                                         .clear
                                     ],
                                     center: .top,
-                                    startRadius: 10,
-                                    endRadius: 200
+                                    startRadius: 8,
+                                    endRadius: 215
                                 )
                             )
                     }
                     .overlay {
+                        // 极细极光冷蓝高光边框
                         RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(dark ? 0.14 : 0.08), lineWidth: 0.8)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        ReviewBrandPalette.skyBlue.opacity(dark ? 0.36 : 0.42),
+                                        ReviewBrandPalette.royalBlue.opacity(dark ? 0.14 : 0.10)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.9
+                            )
                     }
-                    .shadow(color: Color.black.opacity(dark ? 0.52 : 0.18), radius: 28, y: 16)
+                    .shadow(
+                        color: (dark ? Color.black : ReviewBrandPalette.deepNavy).opacity(dark ? 0.56 : 0.20),
+                        radius: 28,
+                        y: 16
+                    )
             }
             .padding(.horizontal, 28)
             .scaleEffect(appeared ? 1.0 : 0.88)
-            .offset(y: appeared ? 0 : 24)
+            .offset(y: appeared ? 0 : 26)
             .opacity(appeared ? 1 : 0)
         }
         .onAppear {
-            hasGrantedBonus = QuotaManager.shared.hasGrantedBonusTrial
+            showBonusOffer = QuotaManager.shared.shouldShowBonusTrialOffer
             if reduceMotion {
                 appeared = true
-                badgePopped = true
+                deckFanned = true
+                starPopped = true
                 return
             }
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+            // 阶段 1：卡片整体弹入 + 主幻灯片立体展平
+            withAnimation(.spring(response: 0.40, dampingFraction: 0.80)) {
                 appeared = true
             }
-            withAnimation(.spring(response: 0.46, dampingFraction: 0.66).delay(0.08)) {
-                badgePopped = true
+            // 阶段 2：左右玻璃幻灯片背板扇形滑出
+            withAnimation(.spring(response: 0.48, dampingFraction: 0.68).delay(0.10)) {
+                deckFanned = true
+            }
+            // 阶段 3：右上角星标角标独立跳出
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.58).delay(0.20)) {
+                starPopped = true
+            }
+            // 阶段 4：柔和极光光晕缓慢呼吸
+            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true).delay(0.35)) {
+                auraBreathing = true
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .quotaBonusTrialDidGrant)) { _ in
-            hasGrantedBonus = QuotaManager.shared.hasGrantedBonusTrial
+            showBonusOffer = QuotaManager.shared.shouldShowBonusTrialOffer
         }
         .accessibilityAddTraits(.isModal)
     }
@@ -223,7 +252,8 @@ private struct SupportReviewModalView: View {
         }
         withAnimation(.easeInOut(duration: 0.20)) {
             appeared = false
-            badgePopped = false
+            deckFanned = false
+            starPopped = false
         }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 210_000_000)
@@ -232,7 +262,192 @@ private struct SupportReviewModalView: View {
     }
 }
 
-// MARK: - 暖金琥珀流光主按钮（含内部异步呼吸四角星 + 外缘 60fps 连续流光环）
+// MARK: - 顶部 Slidesh 专属 3D 叠层幻灯片扇形展开徽章
+
+private struct SlideDeckEmblemView: View {
+    let dark: Bool
+    let appeared: Bool
+    let deckFanned: Bool
+    let starPopped: Bool
+    let auraBreathing: Bool
+
+    var body: some View {
+        ZStack {
+            // 底层：极光蓝柔和呼吸泛光
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            ReviewBrandPalette.skyBlue.opacity(dark ? 0.36 : 0.38),
+                            ReviewBrandPalette.royalBlue.opacity(dark ? 0.16 : 0.14),
+                            ReviewBrandPalette.royalBlue.opacity(0)
+                        ],
+                        center: .center,
+                        startRadius: 6,
+                        endRadius: 48
+                    )
+                )
+                .frame(width: 98, height: 98)
+                .scaleEffect(appeared ? (auraBreathing ? 1.08 : 0.96) : 0.65)
+                .opacity(appeared ? 1.0 : 0.0)
+
+            // 左侧扇形背板幻灯片（冷冰蓝玻璃卡片）
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            ReviewBrandPalette.skyBlue.opacity(dark ? 0.50 : 0.62),
+                            ReviewBrandPalette.cobaltBlue.opacity(dark ? 0.28 : 0.36)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(dark ? 0.28 : 0.55), lineWidth: 0.8)
+                }
+                .frame(width: 50, height: 38)
+                .offset(x: deckFanned ? -19 : 0, y: deckFanned ? 4 : 0)
+                .rotationEffect(.degrees(deckFanned ? -13 : 0))
+                .scaleEffect(deckFanned ? 1.0 : 0.72)
+                .opacity(deckFanned ? 0.92 : 0)
+
+            // 右侧扇形背板幻灯片（清透青蓝玻璃卡片）
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            ReviewBrandPalette.cyanGlow.opacity(dark ? 0.48 : 0.56),
+                            ReviewBrandPalette.royalBlue.opacity(dark ? 0.32 : 0.38)
+                        ],
+                        startPoint: .topTrailing,
+                        endPoint: .bottomLeading
+                    )
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(dark ? 0.28 : 0.55), lineWidth: 0.8)
+                }
+                .frame(width: 50, height: 38)
+                .offset(x: deckFanned ? 19 : 0, y: deckFanned ? 4 : 0)
+                .rotationEffect(.degrees(deckFanned ? 13 : 0))
+                .scaleEffect(deckFanned ? 1.0 : 0.72)
+                .opacity(deckFanned ? 0.92 : 0)
+
+            // 前景中心主幻灯片卡片（品牌渐变 + 模拟幻灯片排布线条 + AI 星芒）
+            ZStack {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                ReviewBrandPalette.cobaltBlue,
+                                ReviewBrandPalette.royalBlue,
+                                ReviewBrandPalette.deepNavy
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay {
+                        // 卡片顶部冰蓝玻璃斜向高光
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(0.32),
+                                        Color.white.opacity(0.04),
+                                        .clear
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .center
+                                )
+                            )
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(0.65),
+                                        ReviewBrandPalette.skyBlue.opacity(0.30)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.0
+                            )
+                    }
+                    .shadow(
+                        color: ReviewBrandPalette.royalBlue.opacity(dark ? 0.55 : 0.36),
+                        radius: 14,
+                        y: 7
+                    )
+
+                // 幻灯片内部极简排版意象 + AI 灵感星芒
+                HStack(spacing: 7) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.white, ReviewBrandPalette.iceBlue],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.92))
+                            .frame(width: 20, height: 3.2)
+                        Capsule()
+                            .fill(ReviewBrandPalette.iceBlue.opacity(0.65))
+                            .frame(width: 14, height: 2.6)
+                        Capsule()
+                            .fill(ReviewBrandPalette.iceBlue.opacity(0.40))
+                            .frame(width: 17, height: 2.6)
+                    }
+                }
+            }
+            .frame(width: 64, height: 48)
+            .rotation3DEffect(
+                .degrees(appeared ? 0 : 22),
+                axis: (x: 1, y: 0, z: 0),
+                perspective: 0.6
+            )
+            .scaleEffect(appeared ? 1.0 : 0.72)
+            .offset(y: auraBreathing ? -2.0 : 1.0)
+
+            // 右上角独立悬浮弹跳的冰蓝评分星标小徽章
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [ReviewBrandPalette.iceBlue, ReviewBrandPalette.skyBlue],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: 24, height: 24)
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.90), lineWidth: 1.4)
+                }
+                .overlay {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(ReviewBrandPalette.royalBlue)
+                        .rotationEffect(.degrees(starPopped ? 0 : -35))
+                }
+                .shadow(color: ReviewBrandPalette.royalBlue.opacity(0.32), radius: 6, y: 3)
+                .offset(x: 27, y: -20)
+                .scaleEffect(starPopped ? 1.0 : 0.01)
+                .opacity(starPopped ? 1.0 : 0)
+        }
+        .frame(height: 84)
+    }
+}
+
+// MARK: - Slidesh 极光蓝流光主按钮（内部呼吸四角星 + 外缘 60fps 冰蓝流光环）
 
 private struct ReviewGlowingCTAButtonStyle: ButtonStyle {
     var minimumHeight: CGFloat = 50
@@ -246,9 +461,10 @@ private struct ReviewGlowingCTAButtonStyle: ButtonStyle {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(red: 0.85, green: 0.48, blue: 0.14),
-                            Color(red: 0.98, green: 0.72, blue: 0.30),
-                            Color(red: 0.85, green: 0.48, blue: 0.14)
+                            Color(red: 0.114, green: 0.247, blue: 0.659), // #1D3FA8 深品牌蓝
+                            ReviewBrandPalette.royalBlue,                  // #2F5BD6 品牌蓝
+                            ReviewBrandPalette.cobaltBlue,                 // #4A74E8 亮钴蓝
+                            Color(red: 0.114, green: 0.247, blue: 0.659)
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
@@ -259,13 +475,13 @@ private struct ReviewGlowingCTAButtonStyle: ButtonStyle {
                         .fill(
                             RadialGradient(
                                 colors: [
-                                    Color(red: 1.0, green: 0.93, blue: 0.72).opacity(0.62),
-                                    Color(red: 1.0, green: 0.82, blue: 0.46).opacity(0.18),
+                                    ReviewBrandPalette.iceBlue.opacity(0.54),
+                                    ReviewBrandPalette.skyBlue.opacity(0.18),
                                     .clear
                                 ],
-                                center: UnitPoint(x: 0.5, y: 0.15),
+                                center: UnitPoint(x: 0.5, y: 0.12),
                                 startRadius: 4,
-                                endRadius: 130
+                                endRadius: 132
                             )
                         )
                 }
@@ -280,11 +496,11 @@ private struct ReviewGlowingCTAButtonStyle: ButtonStyle {
             configuration.label
                 .font(labelFont)
                 .foregroundStyle(.white)
-                .shadow(color: Color(red: 0.52, green: 0.24, blue: 0.04).opacity(0.32), radius: 2, y: 1)
+                .shadow(color: ReviewBrandPalette.deepNavy.opacity(0.36), radius: 2, y: 1)
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: minimumHeight, maxHeight: minimumHeight)
-        .shadow(color: Color(red: 0.94, green: 0.62, blue: 0.20).opacity(0.40), radius: 14, y: 6)
+        .shadow(color: ReviewBrandPalette.royalBlue.opacity(0.42), radius: 14, y: 6)
         .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
         .opacity(configuration.isPressed ? 0.92 : 1.0)
         .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
@@ -320,7 +536,7 @@ private struct ReviewGlowingSparkles: View {
                 ForEach(Array(Self.sparkles.enumerated()), id: \.offset) { _, star in
                     Image(systemName: "sparkle")
                         .font(.system(size: star.size, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(ReviewBrandPalette.iceBlue.opacity(0.70))
                         .position(x: w * star.x, y: h * star.y)
                 }
             }
@@ -336,7 +552,7 @@ private struct ReviewGlowingSparkles: View {
                         let pulse = pow(wave, 2.2)
                         Image(systemName: "sparkle")
                             .font(.system(size: star.size, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.14 + 0.82 * pulse))
+                            .foregroundStyle(Color.white.opacity(0.16 + 0.82 * pulse))
                             .scaleEffect(0.68 + 0.44 * pulse)
                             .rotationEffect(.degrees((pulse - 0.5) * 14))
                             .position(x: w * star.x, y: h * star.y)
@@ -357,7 +573,7 @@ private struct ReviewGlowingOuterBorder: View {
     var body: some View {
         if reduceMotion {
             Capsule()
-                .stroke(Color(red: 1.0, green: 0.86, blue: 0.54).opacity(0.65), lineWidth: 1.6)
+                .stroke(ReviewBrandPalette.skyBlue.opacity(0.68), lineWidth: 1.6)
                 .padding(-outerGap)
                 .allowsHitTesting(false)
         } else {
@@ -376,11 +592,11 @@ private struct ReviewGlowingOuterBorder: View {
                     let perimeter = 2 * (ringRect.width - ringRect.height) + .pi * ringRect.height
                     let trailPixelLength = perimeter * trailLength
 
-                    // 柔和外光晕层
+                    // 柔和极光冰蓝外光晕层
                     let glowGradient = Gradient(stops: [
-                        .init(color: Color.white.opacity(0.85), location: 0.0),
-                        .init(color: Color(red: 1.0, green: 0.84, blue: 0.46).opacity(0.55), location: 0.35),
-                        .init(color: Color(red: 1.0, green: 0.72, blue: 0.28).opacity(0.0), location: 1.0)
+                        .init(color: Color.white.opacity(0.90), location: 0.0),
+                        .init(color: ReviewBrandPalette.skyBlue.opacity(0.62), location: 0.35),
+                        .init(color: ReviewBrandPalette.royalBlue.opacity(0.0), location: 1.0)
                     ])
                     let glowShading = GraphicsContext.Shading.radialGradient(
                         glowGradient,
@@ -393,12 +609,12 @@ private struct ReviewGlowingOuterBorder: View {
                         layer.stroke(trailPath, with: glowShading, style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round))
                     }
 
-                    // 锐利丝滑核心光带
+                    // 锐利丝滑冰晶核心光带
                     let coreGradient = Gradient(stops: [
                         .init(color: Color.white.opacity(1.0), location: 0.0),
-                        .init(color: Color(red: 1.0, green: 0.91, blue: 0.66).opacity(0.88), location: 0.28),
-                        .init(color: Color(red: 1.0, green: 0.78, blue: 0.36).opacity(0.35), location: 0.68),
-                        .init(color: Color(red: 1.0, green: 0.74, blue: 0.30).opacity(0.0), location: 1.0)
+                        .init(color: ReviewBrandPalette.iceBlue.opacity(0.92), location: 0.28),
+                        .init(color: ReviewBrandPalette.skyBlue.opacity(0.40), location: 0.68),
+                        .init(color: ReviewBrandPalette.cobaltBlue.opacity(0.0), location: 1.0)
                     ])
                     let coreShading = GraphicsContext.Shading.radialGradient(
                         coreGradient,
@@ -474,7 +690,7 @@ private struct ReviewGlowingOuterBorder: View {
     }
 }
 
-// MARK: - 设置页「鼓励我们」60fps 暖金流光徽章（支持嵌入 UIKit 行内）
+// MARK: - 设置页「鼓励我们」60fps 品牌极光蓝流光徽章（支持嵌入 UIKit 行内）
 
 private struct SettingsShimmerBadgeSwiftUI: View {
     let text: String
@@ -486,11 +702,11 @@ private struct SettingsShimmerBadgeSwiftUI: View {
 
     var body: some View {
         let baseColor = dark
-            ? Color(red: 0.98, green: 0.80, blue: 0.52).opacity(0.76)
-            : Color(red: 0.78, green: 0.45, blue: 0.10).opacity(0.78)
+            ? Color(red: 0.65, green: 0.80, blue: 1.00).opacity(0.86)
+            : Color(red: 0.145, green: 0.305, blue: 0.760).opacity(0.86)
         let highlightColor = dark
-            ? Color(red: 1.0, green: 0.97, blue: 0.88)
-            : Color(red: 1.0, green: 0.88, blue: 0.60)
+            ? Color.white
+            : Color(red: 0.45, green: 0.72, blue: 1.00)
 
         badgeText(baseColor: baseColor, highlightColor: highlightColor)
             .padding(.horizontal, 10)
@@ -501,12 +717,12 @@ private struct SettingsShimmerBadgeSwiftUI: View {
                         LinearGradient(
                             colors: dark
                                 ? [
-                                    Color(red: 0.98, green: 0.76, blue: 0.42).opacity(0.22),
-                                    Color(red: 0.96, green: 0.56, blue: 0.34).opacity(0.15)
+                                    ReviewBrandPalette.cobaltBlue.opacity(0.28),
+                                    ReviewBrandPalette.skyBlue.opacity(0.16)
                                 ]
                                 : [
-                                    Color(red: 1.0, green: 0.89, blue: 0.68).opacity(0.60),
-                                    Color(red: 0.99, green: 0.78, blue: 0.54).opacity(0.42)
+                                    ReviewBrandPalette.skyBlue.opacity(0.26),
+                                    ReviewBrandPalette.royalBlue.opacity(0.12)
                                 ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -516,12 +732,12 @@ private struct SettingsShimmerBadgeSwiftUI: View {
             .overlay {
                 Capsule()
                     .strokeBorder(
-                        Color(red: 0.96, green: 0.72, blue: 0.38).opacity(dark ? 0.36 : 0.42),
+                        ReviewBrandPalette.cobaltBlue.opacity(dark ? 0.45 : 0.34),
                         lineWidth: 0.75
                     )
             }
             .shadow(
-                color: Color(red: 0.96, green: 0.70, blue: 0.32).opacity(dark ? 0.22 : 0.18),
+                color: ReviewBrandPalette.royalBlue.opacity(dark ? 0.24 : 0.15),
                 radius: 5,
                 y: 1.5
             )
@@ -568,7 +784,7 @@ private struct SettingsShimmerBadgeSwiftUI: View {
     }
 }
 
-/// 供 UIKit 设置页行内嵌入的 60fps 暖金流光徽章视图
+/// 供 UIKit 设置页行内嵌入的 60fps 品牌蓝流光徽章视图
 final class SettingsShimmerBadgeView: UIView {
 
     private let hostController: UIHostingController<SettingsShimmerBadgeSwiftUI>
@@ -600,6 +816,8 @@ final class SettingsShimmerBadgeView: UIView {
         hostController.rootView = SettingsShimmerBadgeSwiftUI(text: text)
         hostController.view.invalidateIntrinsicContentSize()
         invalidateIntrinsicContentSize()
+        superview?.setNeedsLayout()
+        superview?.layoutIfNeeded()
     }
 
     override var intrinsicContentSize: CGSize {

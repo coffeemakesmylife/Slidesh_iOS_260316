@@ -521,7 +521,7 @@ class SettingsViewController: UIViewController {
     }
 
     private func encourageBadgeTitle() -> String {
-        NSLocalizedString(QuotaManager.shared.hasGrantedBonusTrial ? "支持两下" : "支持一下", comment: "")
+        NSLocalizedString(QuotaManager.shared.shouldShowBonusTrialOffer ? "支持一下" : "支持两下", comment: "")
     }
 
     private func updateEncourageBadge() {
@@ -703,6 +703,7 @@ class SettingsViewController: UIViewController {
         vipButton?.setTitleColor(isPremium ? premiumButtonTitleColor : .appPrimary, for: .normal)
         vipButton?.removeTarget(nil, action: nil, for: .allEvents)
         vipButton?.addTarget(self, action: #selector(unlockPro), for: .touchUpInside)
+        updateEncourageBadge()
     }
 
     @objc private func unlockPro() {
@@ -741,6 +742,23 @@ class SettingsViewController: UIViewController {
                 Haptics.lightImpact()
                 RatingManager.shared.presentSupportReviewModal(markPrompted: false)
             },
+            makeRow(sfSymbol: "chart.bar.doc.horizontal", title: "视觉验证：查看配额与好评试用状态") { [weak self] in
+                Haptics.lightImpact()
+                let q = QuotaManager.shared
+                let msg = """
+                Pro 会员：\(q.isPremium ? "是" : "否")
+                已领取好评试用：\(q.hasGrantedBonusTrial ? "是" : "否")
+                当前额外赠送次数：\(q.remainingBonusTrials) 次
+                显示「好评送试用」文案：\(q.shouldShowBonusTrialOffer ? "是" : "否")
+                ---
+                AI 大纲剩余：\(q.baseRemaining(.aiOutline))（含赠送 \(q.remaining(.aiOutline))）
+                格式转换剩余：\(q.baseRemaining(.convert))（含赠送 \(q.remaining(.convert))）
+                PPT 生成剩余：\(q.baseRemaining(.pptGenerate))（含赠送 \(q.remaining(.pptGenerate))）
+                """
+                let alert = UIAlertController(title: "配额与好评试用状态", message: msg, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "好", style: .default))
+                self?.present(alert, animated: true)
+            },
             makeRow(sfSymbol: "sparkles", title: "视觉验证：重置评分与好评试用状态") { [weak self] in
                 Haptics.lightImpact()
                 UserDefaults.standard.removeObject(forKey: "rating_has_prompted")
@@ -748,7 +766,7 @@ class SettingsViewController: UIViewController {
                 self?.updateEncourageBadge()
                 let alert = UIAlertController(
                     title: "已重置",
-                    message: "评分弹窗记录与好评试用状态已复位，当前徽章已恢复为「好评送试用」",
+                    message: "评分弹窗记录与好评试用状态已复位，当前徽章文案已恢复为「\(self?.encourageBadgeTitle() ?? "")」",
                     preferredStyle: .alert
                 )
                 alert.addAction(UIAlertAction(title: "好", style: .default))
