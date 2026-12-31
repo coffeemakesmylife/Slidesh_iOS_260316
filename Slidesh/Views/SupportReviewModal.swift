@@ -160,11 +160,7 @@ private struct SupportReviewModalView: View {
                         Haptics.mediumImpact()
                         close(action: onRate)
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "sparkles")
-                                .font(.subheadline.weight(.semibold))
-                            Text(NSLocalizedString("去评分", comment: ""))
-                        }
+                        Text(NSLocalizedString("去评分", comment: ""))
                     }
                     .buttonStyle(ReviewGlowingCTAButtonStyle(minimumHeight: 50))
 
@@ -502,51 +498,60 @@ private struct SlideDeckEmblemView: View {
     }
 }
 
+// MARK: - 可复用的 Slidesh 极光蓝流光胶囊背景（评分弹窗与订阅页 CTA 共用）
+
+struct SlideshGlowingCTABackground: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Capsule()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.114, green: 0.247, blue: 0.659), // #1D3FA8 深品牌蓝
+                        ReviewBrandPalette.royalBlue,                  // #2F5BD6 品牌蓝
+                        ReviewBrandPalette.cobaltBlue,                 // #4A74E8 亮钴蓝
+                        Color(red: 0.114, green: 0.247, blue: 0.659)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .overlay {
+                Capsule()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                ReviewBrandPalette.iceBlue.opacity(0.54),
+                                ReviewBrandPalette.skyBlue.opacity(0.18),
+                                .clear
+                            ],
+                            center: UnitPoint(x: 0.5, y: 0.12),
+                            startRadius: 4,
+                            endRadius: 132
+                        )
+                    )
+            }
+            .overlay {
+                ReviewGlowingSparkles(reduceMotion: reduceMotion)
+            }
+            .clipShape(Capsule())
+            .overlay {
+                ReviewGlowingOuterBorder(reduceMotion: reduceMotion)
+            }
+            .shadow(color: ReviewBrandPalette.royalBlue.opacity(0.42), radius: 14, y: 6)
+    }
+}
+
 // MARK: - Slidesh 极光蓝流光主按钮（内部呼吸四角星 + 外缘 60fps 冰蓝流光环）
 
 private struct ReviewGlowingCTAButtonStyle: ButtonStyle {
     var minimumHeight: CGFloat = 50
     var labelFont: Font = .subheadline.weight(.semibold)
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func makeBody(configuration: Configuration) -> some View {
         ZStack {
-            Capsule()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.114, green: 0.247, blue: 0.659), // #1D3FA8 深品牌蓝
-                            ReviewBrandPalette.royalBlue,                  // #2F5BD6 品牌蓝
-                            ReviewBrandPalette.cobaltBlue,                 // #4A74E8 亮钴蓝
-                            Color(red: 0.114, green: 0.247, blue: 0.659)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .overlay {
-                    Capsule()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    ReviewBrandPalette.iceBlue.opacity(0.54),
-                                    ReviewBrandPalette.skyBlue.opacity(0.18),
-                                    .clear
-                                ],
-                                center: UnitPoint(x: 0.5, y: 0.12),
-                                startRadius: 4,
-                                endRadius: 132
-                            )
-                        )
-                }
-                .overlay {
-                    ReviewGlowingSparkles(reduceMotion: reduceMotion)
-                }
-                .clipShape(Capsule())
-                .overlay {
-                    ReviewGlowingOuterBorder(reduceMotion: reduceMotion)
-                }
+            SlideshGlowingCTABackground()
 
             configuration.label
                 .font(labelFont)
@@ -555,7 +560,6 @@ private struct ReviewGlowingCTAButtonStyle: ButtonStyle {
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: minimumHeight, maxHeight: minimumHeight)
-        .shadow(color: ReviewBrandPalette.royalBlue.opacity(0.42), radius: 14, y: 6)
         .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
         .opacity(configuration.isPressed ? 0.92 : 1.0)
         .animation(.easeOut(duration: 0.14), value: configuration.isPressed)

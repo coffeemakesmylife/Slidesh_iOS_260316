@@ -309,11 +309,7 @@ class OnboardingViewController: UIViewController {
     
     private func setupBottomBarAppearance() {
         actionButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .semibold)
-        actionButton.layer.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor
-        actionButton.layer.borderWidth = 2.0
         actionButton.setTitleColor(.white, for: .normal)
-        actionButton.layer.cornerRadius = 30
-        actionButton.clipsToBounds = true
         
         blurFadeMask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
         blurFadeMask.startPoint = CGPoint(x: 0.5, y: 0)

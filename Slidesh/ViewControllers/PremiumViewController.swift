@@ -6,6 +6,7 @@
 //
 
 import UIKit
+import SwiftUI
 import SafariServices
 import StoreKit
 
@@ -129,13 +130,9 @@ class PremiumViewController: UIViewController {
         container.translatesAutoresizingMaskIntoConstraints = false
         bottomBlurView.contentView.addSubview(container)
 
-        // 订阅大按钮
+        // 订阅大按钮（与自定义评分弹窗「去评分」共用极光蓝流光边框背景，不裁切外缘光晕）
         subscribeButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .semibold)
-        subscribeButton.layer.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor
-        subscribeButton.layer.borderWidth = 2.0
         subscribeButton.setTitleColor(.white, for: .normal)
-        subscribeButton.layer.cornerRadius = 30
-        subscribeButton.clipsToBounds = true
         subscribeButton.addTarget(self, action: #selector(subscribeTapped), for: .touchUpInside)
         subscribeButton.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(subscribeButton)
@@ -630,11 +627,13 @@ private class PremiumPlanCardView: UIView {
 }
 
 // MARK: - Animated Gradient Button
-// 自带星光元素的渐变按钮
+// 统一复用 Slidesh 极光蓝流光胶囊背景（内部呼吸四角星 + 外缘 60fps 冰蓝流光边框）
 
 class AnimatedGradientButton: UIButton {
 
-    private let gradientLayer = CAGradientLayer()
+    // 四周外扩安全画布留白，确保 60fps 外缘流光模糊与底部弥散蓝光阴影不被裁切
+    private let glowBleed: CGFloat = 20
+    private var backgroundHost: UIHostingController<AnyView>?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -644,50 +643,61 @@ class AnimatedGradientButton: UIButton {
     required init?(coder: NSCoder) { fatalError() }
 
     private func setup() {
-        gradientLayer.colors = [UIColor.appGradientStart.cgColor,
-                                UIColor.appGradientMid.cgColor,
-                                UIColor.appGradientEnd.cgColor]
-        gradientLayer.locations = [0.0, 0.55, 1.0]
-        gradientLayer.startPoint = CGPoint(x: 0, y: 0)
-        gradientLayer.endPoint = CGPoint(x: 1, y: 1)
-        layer.insertSublayer(gradientLayer, at: 0)
+        backgroundColor = .clear
+        clipsToBounds = false
+        layer.masksToBounds = false
 
-        addSparkles()
+        let host = UIHostingController(
+            rootView: AnyView(
+                SlideshGlowingCTABackground()
+                    .padding(glowBleed)
+            )
+        )
+        if #available(iOS 16.4, *) {
+            host.safeAreaRegions = []
+        }
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        host.view.clipsToBounds = false
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+
+        insertSubview(host.view, at: 0)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: topAnchor, constant: -glowBleed),
+            host.view.bottomAnchor.constraint(equalTo: bottomAnchor, constant: glowBleed),
+            host.view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -glowBleed),
+            host.view.trailingAnchor.constraint(equalTo: trailingAnchor, constant: glowBleed),
+        ])
+        backgroundHost = host
+
+        // 文字轻微深蓝投影，与自定义评分弹窗主按钮保持一致的通透对比度
+        titleLabel?.layer.shadowColor = UIColor(red: 0.075, green: 0.165, blue: 0.440, alpha: 0.36).cgColor
+        titleLabel?.layer.shadowRadius = 2
+        titleLabel?.layer.shadowOffset = CGSize(width: 0, height: 1)
+        titleLabel?.layer.shadowOpacity = 1
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        gradientLayer.frame = bounds
+        if let bgView = backgroundHost?.view {
+            sendSubviewToBack(bgView)
+        }
     }
 
-    private func addSparkles() {
-        let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-        let image = UIImage(systemName: "sparkle", withConfiguration: config)
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.14, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
+                self.alpha = self.isEnabled ? (self.isHighlighted ? 0.92 : 1.0) : 0.65
+            }
+        }
+    }
 
-        let leftSparkle = UIImageView(image: image)
-        leftSparkle.tintColor = UIColor.white.withAlphaComponent(0.6)
-        leftSparkle.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(leftSparkle)
-
-        let rightSparkle = UIImageView(image: image)
-        rightSparkle.tintColor = UIColor.white.withAlphaComponent(0.6)
-        rightSparkle.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(rightSparkle)
-
-        NSLayoutConstraint.activate([
-            leftSparkle.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 30),
-            leftSparkle.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            rightSparkle.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -30),
-            rightSparkle.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
-
-        // 缓慢旋转闪烁动画
-        UIView.animate(withDuration: 1.5, delay: 0, options: [.curveEaseInOut, .autoreverse, .repeat]) {
-            leftSparkle.alpha = 0.2
-            rightSparkle.alpha = 0.2
-            leftSparkle.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
-            rightSparkle.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
+    override var isEnabled: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.18) {
+                self.alpha = self.isEnabled ? 1.0 : 0.65
+            }
         }
     }
 }
