@@ -843,12 +843,17 @@ private struct SettingsShimmerBadgeSwiftUI: View {
 final class SettingsShimmerBadgeView: UIView {
 
     private let hostController: UIHostingController<SettingsShimmerBadgeSwiftUI>
+    private var currentText: String
 
     init(text: String) {
+        self.currentText = text
         self.hostController = UIHostingController(rootView: SettingsShimmerBadgeSwiftUI(text: text))
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         backgroundColor = .clear
+        if #available(iOS 16.0, *) {
+            hostController.sizingOptions = .intrinsicContentSize
+        }
         if #available(iOS 16.4, *) {
             hostController.safeAreaRegions = []
         }
@@ -868,7 +873,11 @@ final class SettingsShimmerBadgeView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     func update(text: String) {
+        guard currentText != text else { return }
+        currentText = text
         hostController.rootView = SettingsShimmerBadgeSwiftUI(text: text)
+        hostController.view.setNeedsLayout()
+        hostController.view.layoutIfNeeded()
         hostController.view.invalidateIntrinsicContentSize()
         invalidateIntrinsicContentSize()
         superview?.setNeedsLayout()
