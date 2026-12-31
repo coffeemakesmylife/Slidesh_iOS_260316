@@ -54,7 +54,7 @@ class CustomTabBarController: UITabBarController {
             let targetID = Self.tabSpecs[index].id
             if let match = tabs.first(where: { $0.identifier == targetID }) {
                 selectedTab = match
-                syncLegacyTabImagesIfNeeded()
+                syncTabImages()
             }
         } else {
             guard let vcs = viewControllers, vcs.indices.contains(index) else { return }
@@ -94,7 +94,6 @@ class CustomTabBarController: UITabBarController {
         if #available(iOS 18.0, *) {
             var builtTabs: [UITab] = Self.tabSpecs.map { spec in
                 let normalIcon   = templateIcon(spec.iconBase, selected: false)
-                let selectedIcon = templateIcon(spec.iconBase, selected: true)
 
                 // title 传空字符串，TabBar 仅显示简洁图标不显示文字
                 let tab = UITab(title: "", image: normalIcon, identifier: spec.id) { _ in
@@ -105,9 +104,6 @@ class CustomTabBarController: UITabBarController {
                 }
                 tab.accessibilityLabel = spec.accessibilityTitle
 
-                if #available(iOS 26.1, *) {
-                    tab.selectedImage = selectedIcon
-                }
                 return tab
             }
 
@@ -122,9 +118,6 @@ class CustomTabBarController: UITabBarController {
             let plusConfig = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
             let plusImage = UIImage(systemName: "plus", withConfiguration: plusConfig)
             createTab.image = plusImage
-            if #available(iOS 26.1, *) {
-                createTab.selectedImage = plusImage
-            }
             if #available(iOS 26.0, *) {
                 createTab.automaticallyActivatesSearch = true
             }
@@ -132,7 +125,7 @@ class CustomTabBarController: UITabBarController {
             builtTabs.append(createTab)
             tabs = builtTabs
             selectedTab = builtTabs.first
-            syncLegacyTabImagesIfNeeded()
+            syncTabImages()
         } else {
             // iOS 15.6–17 降级：4 个主 Tab + 末尾独立「+」拦截 Tab
             var controllers: [UIViewController] = Self.tabSpecs.map { spec in
@@ -167,10 +160,9 @@ class CustomTabBarController: UITabBarController {
         return UIImage(named: baseName + suffix)?.withRenderingMode(.alwaysTemplate)
     }
 
-    /// iOS 18.0–26.0 尚无 UITab.selectedImage 时，手动同步选中项的 fill/line 图标
+    /// 通过 UITab.image 同步选中项的 fill/line 图标。
     @available(iOS 18.0, *)
-    private func syncLegacyTabImagesIfNeeded() {
-        if #available(iOS 26.1, *) { return }
+    private func syncTabImages() {
         let specs = Self.tabSpecs
         for tab in tabs where !(tab is UISearchTab) {
             guard let spec = specs.first(where: { $0.id == tab.identifier }) else { continue }
@@ -206,7 +198,7 @@ extension CustomTabBarController: UITabBarControllerDelegate {
     @available(iOS 18.0, *)
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
         Haptics.selection()
-        syncLegacyTabImagesIfNeeded()
+        syncTabImages()
     }
 
     // iOS 15.6–17 降级拦截
