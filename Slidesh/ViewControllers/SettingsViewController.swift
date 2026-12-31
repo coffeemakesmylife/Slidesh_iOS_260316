@@ -103,8 +103,26 @@ class SettingsViewController: UIViewController {
         let cardTap = UITapGestureRecognizer(target: self, action: #selector(unlockPro))
         vipCard.addGestureRecognizer(cardTap)
 
-        // Section 2：主题（上下 chevron 选择）+ 切换应用图标 + 语言
-        let section2 = makeCard(rows: [
+        // Section：反馈 + 恢复购买
+        let supportSection = makeCard(rows: [
+            makeRow(sfSymbol: "envelope", title: NSLocalizedString("反馈", comment: "")) { [weak self] in
+                self?.push(FeedbackViewController())
+            },
+            makeRow(sfSymbol: "arrow.clockwise.circle", title: NSLocalizedString("恢复购买", comment: "")) { [weak self] in
+                self?.restorePurchase()
+            },
+        ])
+
+        // Section：鼓励我们 + 分享
+        let encourageSection = makeCard(rows: [
+            makeEncourageRow(),
+            makeRow(sfSymbol: "square.and.arrow.up", title: NSLocalizedString("分享", comment: "")) { [weak self] in
+                self?.shareApp()
+            },
+        ])
+
+        // Section：外观 + 切换应用图标 + 语言
+        let appearanceSection = makeCard(rows: [
             makeThemeRow(),
             makeRow(sfSymbol: "square.grid.2x2", title: NSLocalizedString("切换应用图标", comment: "")) { [weak self] in
                 self?.changeAppIcon()
@@ -112,22 +130,8 @@ class SettingsViewController: UIViewController {
             makeLanguageRow(),
         ])
 
-        // Section 3：鼓励我们 + 反馈 + 分享 + 恢复购买
-        let section3 = makeCard(rows: [
-            makeEncourageRow(),
-            makeRow(sfSymbol: "envelope", title: NSLocalizedString("反馈", comment: "")) { [weak self] in
-                self?.push(FeedbackViewController())
-            },
-            makeRow(sfSymbol: "square.and.arrow.up", title: NSLocalizedString("分享", comment: "")) { [weak self] in
-                self?.shareApp()
-            },
-            makeRow(sfSymbol: "arrow.clockwise.circle", title: NSLocalizedString("恢复购买", comment: "")) { [weak self] in
-                self?.restorePurchase()
-            },
-        ])
-
-        // Section 4：隐私政策 + 使用条款 + FAQ + 关于
-        let section4 = makeCard(rows: [
+        // Section：隐私政策 + 使用条款 + FAQ + 关于
+        let aboutSection = makeCard(rows: [
             makeRow(sfSymbol: "hand.raised.fill", title: NSLocalizedString("隐私政策", comment: "")) { [weak self] in
                 self?.openSafari(url: AppConfig.privacyPolicyURL)
             },
@@ -146,7 +150,7 @@ class SettingsViewController: UIViewController {
         #if DEBUG
         sections.append(makeDebugSection())
         #endif
-        sections.append(contentsOf: [vipCard, section2, section3, section4])
+        sections.append(contentsOf: [vipCard, supportSection, encourageSection, appearanceSection, aboutSection])
         let stack = UIStackView(arrangedSubviews: sections)
         stack.axis = .vertical
         stack.spacing = 16
