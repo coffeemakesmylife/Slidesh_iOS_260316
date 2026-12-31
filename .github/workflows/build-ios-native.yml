@@ -3,7 +3,7 @@ name: Build & Upload IPA
 # 两种模式：
 # 模式A（首次 / 证书过期）: 只需 ASC_KEY_ID + ASC_ISSUER_ID + ASC_PRIVATE_KEY + TEAM_ID
 #   → 自动生成私钥+CSR → 创建 iOS Distribution 证书 → 创建 Provisioning Profile
-#   → 安装到临时 Keychain → 输出 P12/Profile base64 artifact 供保存为 Secret
+#   → 仅在临时 Keychain 使用，不发布签名私钥
 # 模式B（日常打包）: 额外需要 P12_BASE64 + P12_PASSWORD + PROVISIONING_PROFILE_BASE64 + KEYCHAIN_PASSWORD
 #   → 直接用已有证书，跳过 API 创建，更快更稳定
 
@@ -93,13 +93,14 @@ jobs:
 
           python3 << 'PYEOF'
           import jwt, time, json, os, subprocess, base64, urllib.request, ssl, re, shutil
-          from urllib.parse import quote
 
           key_id      = os.environ["ASC_KEY_ID"]
           issuer_id   = os.environ["ASC_ISSUER_ID"]
           private_key = os.environ["ASC_PRIVATE_KEY"]
           bundle_id   = os.environ["BUNDLE_ID"]
-          profile_name = os.environ["PROFILE_NAME"]
+          profile_name = f"{os.environ['PROFILE_NAME']} {os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"PROFILE_NAME={profile_name}", file=env)
           T = os.environ["RUNNER_TEMP"]
 
           ctx = ssl.create_default_context()
@@ -137,13 +138,8 @@ jobs:
           )
           print("  私钥和 CSR 生成完毕")
 
-          # 2. 删除旧的 iOS Distribution 证书，上传 CSR 创建新证书
+          # 2. 保留团队现有证书，额度不足时停止
           print("\n== 证书 ==")
-          certs = api("GET", "certificates?filter[certificateType]=IOS_DISTRIBUTION")
-          for c in (certs.get("data") or []):
-              print(f"  删除旧证书: {c['id']}")
-              api("DELETE", f"certificates/{c['id']}")
-              time.sleep(1)
 
           with open(f"{T}/dist.csr") as f:
               csr_content = f.read()
@@ -189,13 +185,8 @@ jobs:
               if not bid: print("[FATAL] Bundle ID 注册失败"); exit(1)
               print(f"  已注册: {bid}")
 
-          # 4. 删除同名旧 Profile，创建新 Profile
+          # 4. 为本次构建创建独立 Profile
           print(f"\n== Provisioning Profile: {profile_name} ==")
-          old = api("GET",
-              f"profiles?filter[name]={quote(profile_name)}&filter[profileType]=IOS_APP_STORE")
-          for p in (old.get("data") or []):
-              api("DELETE", f"profiles/{p['id']}")
-              print(f"  删除旧 Profile: {p['id']}")
 
           result = api("POST", "profiles", {"data": {"type": "profiles",
               "attributes": {"name": profile_name, "profileType": "IOS_APP_STORE"},
@@ -234,23 +225,7 @@ jobs:
                       f"{pp_dir}/{pp_uuid}.mobileprovision")
           print(f"  Profile UUID: {pp_uuid}")
 
-          # 6. 将 P12 和 Profile 输出为 base64，方便保存为 Secret（下次走模式B）
-          p12_b64 = base64.b64encode(open(f"{T}/dist.p12", "rb").read()).decode()
-          pp_b64  = base64.b64encode(open(f"{T}/profile.mobileprovision","rb").read()).decode()
-          with open(f"{T}/p12.b64", "w") as f: f.write(p12_b64)
-          with open(f"{T}/pp.b64",  "w") as f: f.write(pp_b64)
-          print("\n== 模式A完成，签名文件已输出为 artifact ==")
           PYEOF
-
-      - name: 保存签名文件 artifact（模式A）
-        if: env.MODE == 'A'
-        uses: actions/upload-artifact@v4
-        with:
-          name: signing-files
-          path: |
-            ${{ runner.temp }}/p12.b64
-            ${{ runner.temp }}/pp.b64
-          retention-days: 3
 
       # ── 打包 ─────────────────────────────────────────────────────────────
       - name: 解析 SPM 依赖
